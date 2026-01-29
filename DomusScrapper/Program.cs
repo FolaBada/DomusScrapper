@@ -11,9 +11,15 @@ namespace DomusScrapper
     {
         // Choose your default rotation order here
         private static readonly string[] DefaultSports = new[]
-        {
-          "Calcio", "Pallacanestro", "Tennis", "Rugby",
-           "baseball","Football Americano", "ice-hockey" 
+        {        
+        //          "Rugby",
+        //   "ice-hockey",
+            // "Football Americano",
+        //     "baseball",
+            // "Pallacanestro",
+        //     "Tennis",
+             "Calcio",
+
         };
 
         public static async Task Main(string[] args)
@@ -29,7 +35,9 @@ namespace DomusScrapper
             using var cts = new CancellationTokenSource();
             Console.CancelKeyPress += (s, e) =>
             {
-                   Environment.Exit(130);
+                e.Cancel = true;
+                cts.Cancel();
+                Console.WriteLine("\nStopping after current task...");
             };
 
             using var playwright = await Playwright.CreateAsync();
