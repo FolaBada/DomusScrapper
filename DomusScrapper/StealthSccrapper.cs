@@ -177,15 +177,20 @@ if (payload is Dictionary<string, object> map)
 
                 await HandleRandomPopup(page);
 
-                var leagues = await GetLeaguesForSport(page);
+var leagues = await GetLeagueLabelsForSport(page);
 
                 foreach (var league in leagues)
                 {
                     Console.WriteLine($"\n--- Processing league: {league} ---");
 
-                    await HandleRandomPopup(page);
-                    await ClickLeagueAndLoadOdds(page, league);
-                    await HandleRandomPopup(page);
+                  await HandleRandomPopup(page);
+
+// 🔴 MARATHON-STYLE RESET (ONLY ADDITION)
+await UncheckAllLeagues_Domusbet(page);
+
+// ✅ click ONE league, not accumulated
+await ClickLeagueAndLoadOdds(page, league);
+
 
                     // Extract odds
                     await ExtractOddsAsync(page, $"{sport}_{league.Replace(" ", "_")}.json");
@@ -302,14 +307,19 @@ if (payload is Dictionary<string, object> map)
 
                 await HandleRandomPopup(page);
 
-                var leagues = await GetLeaguesForSport(page);
+var leagues = await GetLeagueLabelsForSport(page);
 
                 foreach (var league in leagues)
                 {
                     Console.WriteLine($"\n--- League: {league} ---");
-                    await HandleRandomPopup(page);
-                    await ClickLeagueAndLoadOdds(page, league);
-                    await HandleRandomPopup(page);
+                   await HandleRandomPopup(page);
+
+// 🔴 MARATHON-STYLE RESET (ONLY ADDITION)
+await UncheckAllLeagues_Domusbet(page);
+
+// ✅ click ONE league, not accumulated
+await ClickLeagueAndLoadOdds(page, league);
+
 
                     // file name like before
                     await ExtractOddsAsync(page, $"{sport}_{league.Replace(" ", "_")}.json");
@@ -340,6 +350,28 @@ if (payload is Dictionary<string, object> map)
         }
 
 
+private static async Task<List<string>> GetLeagueLabelsForSport(IPage page)
+{
+    var leagues = new List<string>();
+
+    var labels = page.Locator("label.custom-control-label");
+    int count = await labels.CountAsync();
+
+    for (int i = 0; i < count; i++)
+    {
+        string text = "";
+        try
+        {
+            text = (await labels.Nth(i).InnerTextAsync()).Trim();
+        }
+        catch { }
+
+        if (!string.IsNullOrWhiteSpace(text))
+            leagues.Add(text);
+    }
+
+    return leagues.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+}
 
         private static string BuildHcpSummary(Dictionary<string, Dictionary<string, string>> hcp)
         {
@@ -699,67 +731,68 @@ if (!lists.length) return '[]';
             return leagues;
         }
 
-        private static async Task ClickLeagueAndLoadOdds(IPage page, string leagueName)
+       private static async Task ClickLeagueAndLoadOdds(IPage page, string leagueName)
+{
+    Console.WriteLine($"Selecting league checkbox: {leagueName}");
+
+    // 🔴 IMPORTANT: click the LEAGUE CHECKBOX LABEL, NOT the country header
+    var leagueLabel = page.Locator(
+        "label.custom-control-label",
+        new PageLocatorOptions { HasTextString = leagueName }
+    ).First;
+
+    if (!await leagueLabel.IsVisibleAsync())
+    {
+        Console.WriteLine($"❌ League checkbox not found: {leagueName}");
+        return;
+    }
+
+    await HandleRandomPopup(page);
+
+    // Click the checkbox label (this selects ONE league only)
+    await leagueLabel.ScrollIntoViewIfNeededAsync();
+    await leagueLabel.ClickAsync();
+    await page.WaitForTimeoutAsync(500);
+    // 🔍 DEBUG: how many leagues are actually selected?
+Console.WriteLine(
+    "Checked leagues: " +
+    await page.Locator("input.custom-control-input:checked").CountAsync()
+);
+
+
+    // ▶ click play arrow (unchanged)
+    var arrowButton = page.Locator(".widget-sel a:has(i.fas.fa-play)");
+
+    if (!await arrowButton.IsVisibleAsync())
+    {
+        Console.WriteLine("❌ ▶ play arrow not visible");
+        return;
+    }
+
+    // Wait until enabled
+    for (int i = 0; i < 10; i++)
+    {
+        var disabled = await arrowButton.GetAttributeAsync("href-disabled");
+        if (disabled == null) break;
+        await page.WaitForTimeoutAsync(300);
+    }
+
+    Console.WriteLine("▶ Clicking play arrow...");
+    await arrowButton.ClickAsync();
+
+    // Wait for fixtures
+    for (int i = 0; i < 10; i++)
+    {
+        if (await page.Locator(".tabellaQuoteSquadre").CountAsync() > 0)
         {
-            Console.WriteLine($"Clicking '{leagueName}' and loading fixtures...");
-
-            var leagueContainer = page.Locator(".box-paese", new PageLocatorOptions { HasTextString = leagueName }).First;
-
-            if (await leagueContainer.IsVisibleAsync())
-            {
-                await HandleRandomPopup(page);
-                var leagueButton = leagueContainer.Locator(".nome-paese");
-                Console.WriteLine($"Clicking '{leagueName}'...");
-                await leagueButton.ClickAsync();
-                await page.WaitForTimeoutAsync(1000);
-
-                var arrowButton = page.Locator(".widget-sel a:has(i.fas.fa-play)");
-
-                if (await arrowButton.IsVisibleAsync())
-                {
-                    await HandleRandomPopup(page);
-
-                    for (int i = 0; i < 10; i++)
-                    {
-                        var isDisabled = await arrowButton.GetAttributeAsync("href-disabled");
-                        Console.WriteLine($"Arrow state: {(isDisabled == null ? "enabled" : "disabled")}");
-                        if (isDisabled == null) break;
-                        await page.WaitForTimeoutAsync(500);
-                    }
-
-                    await arrowButton.ScrollIntoViewIfNeededAsync();
-                    await arrowButton.HoverAsync();
-                    Console.WriteLine("Clicking ▶ arrow...");
-                    await arrowButton.ClickAsync();
-
-                    bool fixturesLoaded = false;
-                    for (int i = 0; i < 10; i++)
-                    {
-                        var matchCount = await page.Locator(".tabellaQuoteSquadre").CountAsync();
-                        if (matchCount > 0)
-                        {
-                            fixturesLoaded = true;
-                            Console.WriteLine($"Fixtures loaded: {matchCount} matches found.");
-                            break;
-                        }
-
-                        Console.WriteLine("Fixtures not detected yet, retrying...");
-                        await page.WaitForTimeoutAsync(2000);
-                    }
-
-                    if (!fixturesLoaded)
-                        Console.WriteLine("⚠ Fixtures did not load after multiple retries, but continuing...");
-                }
-                else
-                {
-                    Console.WriteLine("▶ play-arrow not found inside widget-sel.");
-                }
-            }
-            else
-            {
-                Console.WriteLine($"'{leagueName}' section not found!");
-            }
+            Console.WriteLine("✅ Fixtures loaded");
+            return;
         }
+        await page.WaitForTimeoutAsync(500);
+    }
+
+    Console.WriteLine("⚠ Fixtures not detected, continuing anyway");
+}
 
         private class MatchData
         {
@@ -783,6 +816,22 @@ if (!lists.length) return '[]';
             [JsonPropertyName("1")] public double? One { get; set; }
             [JsonPropertyName("2")] public double? Two { get; set; }
         }
+
+
+private static async Task UncheckAllLeagues_Domusbet(IPage page)
+{
+    var checkedLeagues = page.Locator(
+        "label.custom-control-label input[type='checkbox']:checked"
+    );
+
+    int count = await checkedLeagues.CountAsync();
+    for (int i = 0; i < count; i++)
+    {
+        await checkedLeagues.Nth(i).ClickAsync();
+        await page.WaitForTimeoutAsync(100);
+    }
+}
+
 
         // Loose numeric parser: "1,85" → 1.85; returns null if not numeric
         private static double? TryParseDoubleLoose(string? s)
@@ -1570,9 +1619,14 @@ if (!lists.length) return '[]';
                     if (baseOdds.TryGetValue("1", out var s1) && TryParseDoubleLoose(s1) is double d1) odds["1"] = d1;
                     if (baseOdds.TryGetValue("X", out var sx) && TryParseDoubleLoose(sx) is double dx) odds["X"] = dx;
                     if (baseOdds.TryGetValue("2", out var s2) && TryParseDoubleLoose(s2) is double d2) odds["2"] = d2;
+                     if (baseOdds.TryGetValue("1X", out var s1x) && TryParseDoubleLoose(s1x) is double d1x) odds["1X"] = d1x;
+        if (baseOdds.TryGetValue("12", out var s12) && TryParseDoubleLoose(s12) is double d12) odds["12"] = d12;
+        if (baseOdds.TryGetValue("X2", out var sx2) && TryParseDoubleLoose(sx2) is double dx2) odds["X2"] = dx2;
+
                     if (baseOdds.TryGetValue("GOAL", out var sgg) && TryParseDoubleLoose(sgg) is double dgg) odds["GG"] = dgg;
                     if (baseOdds.TryGetValue("NOGOAL", out var sng) && TryParseDoubleLoose(sng) is double dng) odds["NG"] = dng;
                 }
+                
                 else
                 {
                     // Non-soccer defaults
