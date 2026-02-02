@@ -109,6 +109,7 @@ namespace DomusScrapper
             public List<(string Label, string Odd)> Odds { get; set; } = new();
         }
 
+
 private static async Task<bool> ClickSoccerTeamsAsync(IPage page, ILocator matchRow)
 {
     try

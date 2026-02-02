@@ -116,7 +116,25 @@ namespace DomusScrapper
 
                 await HandleRandomPopup(page);
 
-                var leagues = await GetLeagueLabelsForSport(page);
+var leagues = await GetLeagueLabelsForSport(page);
+
+// 🔽 START FROM SERIE A
+if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+{
+    var idx = leagues.FindIndex(l =>
+        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
+        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
+
+    if (idx >= 0)
+    {
+        leagues = leagues.Skip(idx).ToList();
+        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
+    }
+    else
+    {
+        Console.WriteLine("⚠ Serie A not found, processing all leagues");
+    }
+}
 
                 foreach (var league in leagues)
                 {
@@ -186,6 +204,46 @@ namespace DomusScrapper
 
                         }
                     }
+// ================= MATCH-MODE PHASE =================
+// ================= MATCH-MODE PHASE =================
+Console.WriteLine("🚪 Starting per-match modal phase");
+
+// Take a snapshot count ONCE
+var teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+int total = await teamRows.CountAsync();
+
+Console.WriteLine($"🎯 Found {total} matches");
+
+for (int i = 0; i < total; i++)
+{
+    // Re-query every iteration to avoid stale handles
+    teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+
+    if (i >= await teamRows.CountAsync())
+        break;
+
+    var row = teamRows.Nth(i);
+
+    Console.WriteLine($"➡ Opening match {i + 1}/{total}");
+    await row.ScrollIntoViewIfNeededAsync();
+    await page.WaitForTimeoutAsync(300);
+
+    await row.ClickAsync(new() { Force = true });
+
+    // 🔒 MATCH MODE (Giocatori only)
+var ok = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+
+if (!ok)
+{
+    Console.WriteLine("↪ Skipped match without Giocatori");
+    continue;
+}
+
+    // Small settle before next iteration
+    await page.WaitForTimeoutAsync(400);
+}
+
+Console.WriteLine("✅ All matches processed");
 
 
                     await TransformAndExportAsync(
@@ -309,7 +367,25 @@ namespace DomusScrapper
 
                 await HandleRandomPopup(page);
 
-                var leagues = await GetLeagueLabelsForSport(page);
+var leagues = await GetLeagueLabelsForSport(page);
+
+// 🔽 START FROM SERIE A
+if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+{
+    var idx = leagues.FindIndex(l =>
+        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
+        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
+
+    if (idx >= 0)
+    {
+        leagues = leagues.Skip(idx).ToList();
+        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
+    }
+    else
+    {
+        Console.WriteLine("⚠ Serie A not found, processing all leagues");
+    }
+}
 
                 foreach (var league in leagues)
                 {
@@ -358,6 +434,41 @@ namespace DomusScrapper
 
                         }
                     }
+                    // 👆 AFTER base odds + O/U + giocatori
+// ================= MATCH-MODE PHASE =================
+// ================= MATCH-MODE PHASE =================
+Console.WriteLine("🚪 Starting per-match modal phase");
+
+// Take a snapshot count ONCE
+var teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+int total = await teamRows.CountAsync();
+
+Console.WriteLine($"🎯 Found {total} matches");
+
+for (int i = 0; i < total; i++)
+{
+    // Re-query every iteration to avoid stale handles
+    teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+
+    if (i >= await teamRows.CountAsync())
+        break;
+
+    var row = teamRows.Nth(i);
+
+    Console.WriteLine($"➡ Opening match {i + 1}/{total}");
+    await row.ScrollIntoViewIfNeededAsync();
+    await page.WaitForTimeoutAsync(300);
+
+    await row.ClickAsync(new() { Force = true });
+
+    // 🔒 MATCH MODE (Giocatori only)
+    await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+
+    // Small settle before next iteration
+    await page.WaitForTimeoutAsync(400);
+}
+
+Console.WriteLine("✅ All matches processed");
 
 
                     await TransformAndExportAsync(
@@ -393,52 +504,52 @@ namespace DomusScrapper
             }
         }
 
-private static async Task<(string line, string under, string over)?> 
-ExtractSoccerInlineOUFromGridAsync(ILocator row)
-{
-    try
-    {
-        // Read visible column headers (e.g. "UNDER 2.5", "OVER 2.5")
-        var headers = row.Locator(".titoloQuotazione");
-        int hCount = await headers.CountAsync();
-
-        string? line = null;
-        string? under = null;
-        string? over = null;
-
-        for (int i = 0; i < hCount; i++)
+        private static async Task<(string line, string under, string over)?>
+        ExtractSoccerInlineOUFromGridAsync(ILocator row)
         {
-            var text = (await headers.Nth(i).InnerTextAsync())?.Trim();
-            if (string.IsNullOrWhiteSpace(text)) continue;
+            try
+            {
+                // Read visible column headers (e.g. "UNDER 2.5", "OVER 2.5")
+                var headers = row.Locator(".titoloQuotazione");
+                int hCount = await headers.CountAsync();
 
-            // Example: "UNDER 2.5"
-            var m = Regex.Match(text, @"(UNDER|OVER)\s+([\d.,]+)", RegexOptions.IgnoreCase);
-            if (!m.Success) continue;
+                string? line = null;
+                string? under = null;
+                string? over = null;
 
-            var side = m.Groups[1].Value.ToUpperInvariant();
-            var rawLine = m.Groups[2].Value.Replace(",", ".");
-            line ??= rawLine;
+                for (int i = 0; i < hCount; i++)
+                {
+                    var text = (await headers.Nth(i).InnerTextAsync())?.Trim();
+                    if (string.IsNullOrWhiteSpace(text)) continue;
 
-            // Read the corresponding odd value
-            var cell = headers.Nth(i).Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]");
-            var value = await cell.Locator(".tipoQuotazione_1").InnerTextAsync();
+                    // Example: "UNDER 2.5"
+                    var m = Regex.Match(text, @"(UNDER|OVER)\s+([\d.,]+)", RegexOptions.IgnoreCase);
+                    if (!m.Success) continue;
 
-            if (side == "UNDER") under = value?.Trim();
-            if (side == "OVER")  over  = value?.Trim();
+                    var side = m.Groups[1].Value.ToUpperInvariant();
+                    var rawLine = m.Groups[2].Value.Replace(",", ".");
+                    line ??= rawLine;
+
+                    // Read the corresponding odd value
+                    var cell = headers.Nth(i).Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]");
+                    var value = await cell.Locator(".tipoQuotazione_1").InnerTextAsync();
+
+                    if (side == "UNDER") under = value?.Trim();
+                    if (side == "OVER") over = value?.Trim();
+                }
+
+                if (line != null && (under != null || over != null))
+                    return (line, under ?? "", over ?? "");
+
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
-        if (line != null && (under != null || over != null))
-            return (line, under ?? "", over ?? "");
 
-        return null;
-    }
-    catch
-    {
-        return null;
-    }
-}
-
-        
         private static async Task EnrichSoccerOU25Async(
             IPage page,
             ILocator matchRow,
@@ -447,33 +558,33 @@ ExtractSoccerInlineOUFromGridAsync(ILocator row)
             var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
 
             // 1) INLINE
-// ---------- INLINE (Marathon-style) ----------
-var inline = await ExtractSoccerInlineOUFromGridAsync(row);
-if (inline.HasValue)
-{
-    var (rawLine, under, over) = inline.Value;
-    var line = NormalizeOUTotalLine(rawLine);
+            // ---------- INLINE (Marathon-style) ----------
+            var inline = await ExtractSoccerInlineOUFromGridAsync(row);
+            if (inline.HasValue)
+            {
+                var (rawLine, under, over) = inline.Value;
+                var line = NormalizeOUTotalLine(rawLine);
 
-    Console.WriteLine($"[OU][SOCCER][GRID] line={line} U={under} O={over}");
+                Console.WriteLine($"[OU][SOCCER][GRID] line={line} U={under} O={over}");
 
-    if (line == "2.5")
-    {
-        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under;
-        if (!string.IsNullOrWhiteSpace(over))  sides["OVER"]  = over;
+                if (line == "2.5")
+                {
+                    var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under;
+                    if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over;
 
-        if (sides.Count > 0)
-        {
-            ou["2.5"] = sides;
-            Console.WriteLine("[OU][SOCCER][GRID] ✅ captured 2.5 inline");
-            return;
-        }
-    }
-}
-else
-{
-    Console.WriteLine("[OU][SOCCER][GRID] no inline grid O/U found");
-}
+                    if (sides.Count > 0)
+                    {
+                        ou["2.5"] = sides;
+                        Console.WriteLine("[OU][SOCCER][GRID] ✅ captured 2.5 inline");
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                Console.WriteLine("[OU][SOCCER][GRID] no inline grid O/U found");
+            }
             if (inline.HasValue)
             {
                 var (rawLine, under, over) = inline.Value;

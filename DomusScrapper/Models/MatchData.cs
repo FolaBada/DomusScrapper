@@ -27,5 +27,7 @@ namespace DomusScrapper
     // Soccer
     public Dictionary<string, Dictionary<string, Dictionary<string, Dictionary<string, string>>>> GiocatoreCalcio { get; set; }
         = new(StringComparer.OrdinalIgnoreCase);
+
+        
 }
 }
