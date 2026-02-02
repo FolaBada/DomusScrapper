@@ -394,7 +394,7 @@ namespace DomusScrapper
                 {
                     ["sport"] = sportCode,
                     ["Teams"] = m.Teams,
-                    ["Bookmaker"] = "Marathonbet",
+                    ["Bookmaker"] = "Domusbet",
                     ["League"] = league,
                     ["Odds"] = oddsOut,
                     ["scraped_at_utc"] = DateTime.UtcNow.ToString("O")
