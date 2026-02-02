@@ -14,70 +14,9 @@ using System.Text.Encodings.Web; // for JavaScriptEncoder.UnsafeRelaxedJsonEscap
 
 namespace DomusScrapper
 {
-    public static class DomusScraper
+    public static partial class DomusScraper
     {
         // === DB POSTING (mirror Eurobet) ===
-        private static readonly HttpClient _http = new(new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        })
-        {
-            Timeout = TimeSpan.FromSeconds(25)
-        };
-
-        private const string POST_ENDPOINT = "https://www.hh24tech.com/connector/index.php";
-
-        private static async Task<(bool ok, string? body)> PostJsonWithRetryAsync<T>(
-            string url, T payload, int maxAttempts = 4)
-        {
-            // --- SAFETY-NET: ensure ISO-8601 UTC is present on ALL payloads ---
-if (payload is Dictionary<string, object> map)
-{
-    map["scraped_at_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
-}
-
-            var json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
-            {
-                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping, // keep "+" in keys like "1 2 + Handicap"
-                WriteIndented = false
-            });
-
-            Exception? lastEx = null;
-
-            for (int attempt = 1; attempt <= maxAttempts; attempt++)
-            {
-                try
-                {
-                    using var content = new StringContent(json, Encoding.UTF8, "application/json");
-                    using var resp = await _http.PostAsync(url, content);
-                    var respBody = await resp.Content.ReadAsStringAsync();
-
-                    if ((int)resp.StatusCode >= 200 && (int)resp.StatusCode < 300)
-                        return (true, respBody);
-
-                    // transient → backoff + jitter
-                    if (resp.StatusCode is HttpStatusCode.RequestTimeout
-                        or HttpStatusCode.TooManyRequests
-                        or HttpStatusCode.BadGateway
-                        or HttpStatusCode.ServiceUnavailable
-                        or HttpStatusCode.GatewayTimeout)
-                    {
-                        await Task.Delay(400 * attempt * attempt + Random.Shared.Next(0, 250));
-                        continue;
-                    }
-
-                    return (false, $"HTTP {(int)resp.StatusCode}: {resp.ReasonPhrase}; body: {respBody}");
-                }
-                catch (Exception ex)
-                {
-                    lastEx = ex;
-                    await Task.Delay(400 * attempt * attempt + Random.Shared.Next(0, 250));
-                }
-            }
-
-            return (false, $"post-failed after {maxAttempts} attempts: {lastEx?.Message}");
-        }
 
         public static async Task RunAsync(string? startSport = null)
         {
@@ -177,23 +116,86 @@ if (payload is Dictionary<string, object> map)
 
                 await HandleRandomPopup(page);
 
-var leagues = await GetLeagueLabelsForSport(page);
+                var leagues = await GetLeagueLabelsForSport(page);
 
                 foreach (var league in leagues)
                 {
                     Console.WriteLine($"\n--- Processing league: {league} ---");
 
-                  await HandleRandomPopup(page);
+                    await HandleRandomPopup(page);
 
-// 🔴 MARATHON-STYLE RESET (ONLY ADDITION)
-await UncheckAllLeagues_Domusbet(page);
+                    // 🔴 MARATHON-STYLE RESET (ONLY ADDITION)
+                    await UncheckAllLeagues_Domusbet(page);
 
-// ✅ click ONE league, not accumulated
-await ClickLeagueAndLoadOdds(page, league);
+                    // ✅ click ONE league, not accumulated
+                    await ClickLeagueAndLoadOdds(page, league);
+                    var matches = await ExtractOddsAsync(page);
+
+                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[OU][SOCCER] Forcing Under/Over macro...");
+                        var ok = await EnsureOUMacroStrictAsync(page);
+                        Console.WriteLine($"[OU][SOCCER] Under/Over macro selected = {ok}");
+                    }
+
+                    // ===== Marathon-style enrichment (BULK, not per-row) =====
+                    if (sport.Equals("Football Americano", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await EnrichAmericanFootballHandicapAsync(page, matches);
+                        await EnrichAmericanFootballOUAsync(page, matches);
+                    }
+                    else if (sport.Contains("Hockey", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await EnrichIceHockeyOUAsync(page, matches);
+                        await EnrichIceHockeyHandicapAsync(page, matches);
+                    }
+                    else if (sport.Equals("Rugby", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await EnrichRugbyOUAsync(page, matches);
+                        await EnrichRugbyHandicapAsync(page, matches);
+                    }
+                    // soccer handled separately (OU + giocatori)
 
 
-                    // Extract odds
-                    await ExtractOddsAsync(page, $"{sport}_{league.Replace(" ", "_")}.json");
+                    // ⚽ soccer only
+                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var giocatoriByMatch = await CollectGiocatoriCalcioByMatchAsync(page);
+
+                        foreach (var m in matches)
+                        {
+                            var key = CanonTeamsKey(m.Teams);
+
+                            if (giocatoriByMatch.TryGetValue(key, out var markets))
+                                m.GiocatoreCalcio = markets;
+
+                            // ✅ NEW: O/U 2.5 only (Marathon-style)
+                            var rows = page.Locator(".tabellaQuoteSquadre")
+                                     .Filter(new() { HasTextString = m.Teams.Split(" vs ")[0] });
+
+                            var rowCount = await rows.CountAsync();
+                            Console.WriteLine($"[OU][SOCCER] Match '{m.Teams}' row candidates = {rowCount}");
+
+                            if (rowCount == 0)
+                            {
+                                Console.WriteLine($"[OU][SOCCER][WARN] No row found for '{m.Teams}'");
+                                continue;
+                            }
+
+                            await EnrichSoccerOU25Async(page, rows.First, m.OUTotals);
+
+                        }
+                    }
+
+
+                    await TransformAndExportAsync(
+                        $"{sport}_{league.Replace(" ", "_")}.json",
+                        matches,
+                        sport,
+                        league
+                    );
+
+
 
                     // Navigate back for next league
                     await page.GotoAsync("https://www.domusbet.it/scommesse-sportive", new()
@@ -307,22 +309,64 @@ await ClickLeagueAndLoadOdds(page, league);
 
                 await HandleRandomPopup(page);
 
-var leagues = await GetLeagueLabelsForSport(page);
+                var leagues = await GetLeagueLabelsForSport(page);
 
                 foreach (var league in leagues)
                 {
                     Console.WriteLine($"\n--- League: {league} ---");
-                   await HandleRandomPopup(page);
+                    await HandleRandomPopup(page);
 
-// 🔴 MARATHON-STYLE RESET (ONLY ADDITION)
-await UncheckAllLeagues_Domusbet(page);
+                    // 🔴 MARATHON-STYLE RESET (ONLY ADDITION)
+                    await UncheckAllLeagues_Domusbet(page);
 
-// ✅ click ONE league, not accumulated
-await ClickLeagueAndLoadOdds(page, league);
+                    // ✅ click ONE league, not accumulated
+                    await ClickLeagueAndLoadOdds(page, league);
+
+                    var matches = await ExtractOddsAsync(page);
+                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        await EnsureOUMacroStrictAsync(page);
+                    }
 
 
-                    // file name like before
-                    await ExtractOddsAsync(page, $"{sport}_{league.Replace(" ", "_")}.json");
+                    // ⚽ soccer only
+                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var giocatoriByMatch = await CollectGiocatoriCalcioByMatchAsync(page);
+
+                        foreach (var m in matches)
+                        {
+                            var key = CanonTeamsKey(m.Teams);
+
+                            if (giocatoriByMatch.TryGetValue(key, out var markets))
+                                m.GiocatoreCalcio = markets;
+
+                            // ✅ NEW: O/U 2.5 only (Marathon-style)
+                            var rows = page.Locator(".tabellaQuoteSquadre")
+                                      .Filter(new() { HasTextString = m.Teams.Split(" vs ")[0] });
+
+                            var rowCount = await rows.CountAsync();
+                            Console.WriteLine($"[OU][SOCCER] Match '{m.Teams}' row candidates = {rowCount}");
+
+                            if (rowCount == 0)
+                            {
+                                Console.WriteLine($"[OU][SOCCER][WARN] No row found for '{m.Teams}'");
+                                continue;
+                            }
+
+                            await EnrichSoccerOU25Async(page, rows.First, m.OUTotals);
+
+                        }
+                    }
+
+
+                    await TransformAndExportAsync(
+                        $"{sport}_{league.Replace(" ", "_")}.json",
+                        matches,
+                        sport,
+                        league
+                    );
+
 
                     // Back to home for the next league
                     await page.GotoAsync("https://www.domusbet.it/scommesse-sportive", new()
@@ -349,255 +393,166 @@ await ClickLeagueAndLoadOdds(page, league);
             }
         }
 
-
-private static async Task<List<string>> GetLeagueLabelsForSport(IPage page)
+private static async Task<(string line, string under, string over)?> 
+ExtractSoccerInlineOUFromGridAsync(ILocator row)
 {
-    var leagues = new List<string>();
-
-    var labels = page.Locator("label.custom-control-label");
-    int count = await labels.CountAsync();
-
-    for (int i = 0; i < count; i++)
+    try
     {
-        string text = "";
-        try
+        // Read visible column headers (e.g. "UNDER 2.5", "OVER 2.5")
+        var headers = row.Locator(".titoloQuotazione");
+        int hCount = await headers.CountAsync();
+
+        string? line = null;
+        string? under = null;
+        string? over = null;
+
+        for (int i = 0; i < hCount; i++)
         {
-            text = (await labels.Nth(i).InnerTextAsync()).Trim();
+            var text = (await headers.Nth(i).InnerTextAsync())?.Trim();
+            if (string.IsNullOrWhiteSpace(text)) continue;
+
+            // Example: "UNDER 2.5"
+            var m = Regex.Match(text, @"(UNDER|OVER)\s+([\d.,]+)", RegexOptions.IgnoreCase);
+            if (!m.Success) continue;
+
+            var side = m.Groups[1].Value.ToUpperInvariant();
+            var rawLine = m.Groups[2].Value.Replace(",", ".");
+            line ??= rawLine;
+
+            // Read the corresponding odd value
+            var cell = headers.Nth(i).Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]");
+            var value = await cell.Locator(".tipoQuotazione_1").InnerTextAsync();
+
+            if (side == "UNDER") under = value?.Trim();
+            if (side == "OVER")  over  = value?.Trim();
         }
-        catch { }
 
-        if (!string.IsNullOrWhiteSpace(text))
-            leagues.Add(text);
+        if (line != null && (under != null || over != null))
+            return (line, under ?? "", over ?? "");
+
+        return null;
     }
-
-    return leagues.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    catch
+    {
+        return null;
+    }
 }
 
-        private static string BuildHcpSummary(Dictionary<string, Dictionary<string, string>> hcp)
+        
+        private static async Task EnrichSoccerOU25Async(
+            IPage page,
+            ILocator matchRow,
+            Dictionary<string, Dictionary<string, string>> ou)
         {
-            if (hcp == null || hcp.Count == 0) return "";
-            var parsed = new SortedDictionary<double, (string One, string Two)>();
-            var fallback = new SortedDictionary<string, (string One, string Two)>(StringComparer.Ordinal);
+            var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
 
-            foreach (var (lineKey, sides) in hcp)
+            // 1) INLINE
+// ---------- INLINE (Marathon-style) ----------
+var inline = await ExtractSoccerInlineOUFromGridAsync(row);
+if (inline.HasValue)
+{
+    var (rawLine, under, over) = inline.Value;
+    var line = NormalizeOUTotalLine(rawLine);
+
+    Console.WriteLine($"[OU][SOCCER][GRID] line={line} U={under} O={over}");
+
+    if (line == "2.5")
+    {
+        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under;
+        if (!string.IsNullOrWhiteSpace(over))  sides["OVER"]  = over;
+
+        if (sides.Count > 0)
+        {
+            ou["2.5"] = sides;
+            Console.WriteLine("[OU][SOCCER][GRID] ✅ captured 2.5 inline");
+            return;
+        }
+    }
+}
+else
+{
+    Console.WriteLine("[OU][SOCCER][GRID] no inline grid O/U found");
+}
+            if (inline.HasValue)
             {
-                var one = sides.TryGetValue("1", out var v1) ? v1 : null;
-                var two = sides.TryGetValue("2", out var v2) ? v2 : null;
+                var (rawLine, under, over) = inline.Value;
 
-                if (double.TryParse(lineKey.Replace(',', '.'), System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var lineNum))
-                    parsed[lineNum] = (one ?? "", two ?? "");
-                else
-                    fallback[lineKey] = (one ?? "", two ?? "");
-            }
-
-            var parts = new List<string>();
-            foreach (var kv in parsed)
-                parts.Add($"{kv.Key.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} (1: {kv.Value.One ?? "-"}, 2: {kv.Value.Two ?? "-"})");
-            foreach (var kv in fallback)
-                parts.Add($"{kv.Key} (1: {kv.Value.One ?? "-"}, 2: {kv.Value.Two ?? "-"})");
-
-            return string.Join(" | ", parts);
-        }
-
-        private static string BuildOUSummary(Dictionary<string, Dictionary<string, string>> ou)
-        {
-            if (ou == null || ou.Count == 0) return "";
-            var parsed = new SortedDictionary<double, (string Under, string Over)>();
-            var fallback = new SortedDictionary<string, (string Under, string Over)>(StringComparer.Ordinal);
-
-            foreach (var (lineKey, sides) in ou)
-            {
-                var un = sides.TryGetValue("UNDER", out var u) ? u : null;
-                var ov = sides.TryGetValue("OVER", out var v) ? v : null;
-
-                if (double.TryParse(lineKey.Replace(',', '.'), System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out var lineNum))
-                    parsed[lineNum] = (un ?? "", ov ?? "");
-                else
-                    fallback[lineKey] = (un ?? "", ov ?? "");
-            }
-
-            var parts = new List<string>();
-            foreach (var kv in parsed)
-                parts.Add($"{kv.Key:0.##} (UNDER: {kv.Value.Under ?? "-"}, OVER: {kv.Value.Over ?? "-"})");
-            foreach (var kv in fallback)
-                parts.Add($"{kv.Key} (UNDER: {kv.Value.Under ?? "-"}, OVER: {kv.Value.Over ?? "-"})");
-
-            return string.Join(" | ", parts);
-        }
-
-        private static string NormalizeHcpLine(string s)
-        {
-            if (string.IsNullOrWhiteSpace(s)) return "";
-            var t = s.Trim().Replace(",", ".").Replace('\u00A0', ' ');
-            var m = Regex.Match(t, @"[+\-]?\d+(?:\.\d+)?");
-            return m.Success ? m.Value : t;
-        }
-
-        private static string NormalizeOUTotalLine(string s)
-        {
-            if (string.IsNullOrWhiteSpace(s)) return "";
-            var t = s.Trim().Replace(",", ".").Replace('\u00A0', ' ');
-            var m = Regex.Match(t, @"[+\-]?\d+(?:\.\d+)?");
-            return m.Success ? m.Value : t;
-        }
-
-        private static async Task<List<(string line, string under, string over)>> ParseNearestOUTotalMenuAsync(IPage page, ILocator anyButtonInRow)
-        {
-            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { State = WaitForSelectorState.Visible, Timeout = 800 }); } catch { }
-
-            var btnHandle = await anyButtonInRow.ElementHandleAsync();
-            if (btnHandle == null) return new();
-
-            string json = await page.EvaluateAsync<string>(@"(button) => {
-      const T = s => (s||'').toString().trim();
-      const vis = el => {
-        if (!el) return false;
-        const s = getComputedStyle(el), r = el.getBoundingClientRect();
-        return s.visibility !== 'hidden' && s.display !== 'none' && r.width > 0 && r.height > 0;
-      };
-      const center = el => { const r = el.getBoundingClientRect(); return {x:(r.left+r.right)/2, y:(r.top+r.bottom)/2}; };
-      const btnC = center(button);
-
-      const menus = Array.from(document.querySelectorAll('.dropdown-menu.show')).filter(vis);
-      if (!menus.length) return '[]';
-      let box = null, best = Infinity;
-      for (const m of menus) {
-        const c = center(m), d2 = (c.x - btnC.x)**2 + (c.y - btnC.y)**2;
-        if (d2 < best) { best = d2; box = m; }
-      }
-      if (!box) return '[]';
-
-      let lists = Array.from(box.querySelectorAll('.dropdown-content .lista-quote.colonne-3')).filter(vis);
-      lists = lists.filter(l => l.querySelector('a.dropdown-item'));
-      if (!lists.length) lists = Array.from(box.querySelectorAll('.lista-quote')).filter(l => vis(l) && l.querySelector('a.dropdown-item'));
-      if (!lists.length) return '[]';
-
-      let list = null, b = Infinity;
-      for (const L of lists) {
-        const c = center(L), d2 = (c.x - btnC.x)**2 + (c.y - btnC.y)**2;
-        if (d2 < b) { b = d2; list = L; }
-      }
-      if (!list) return '[]';
-
-      const kids = Array.from(list.children || []);
-      const out = [];
-      for (let i = 0; i < kids.length; i++) {
-        const k = kids[i];
-        if (!(k.matches && k.matches('a.dropdown-item'))) continue;
-        const raw = T(k.textContent);
-
-        let under = '', over = '', seen = 0;
-        for (let j = i + 1; j < kids.length && seen < 2; j++) {
-          const n = kids[j];
-          if (!(n.matches && n.matches('.contenitoreSingolaQuota'))) continue;
-          const lab = T(n.querySelector('.titoloQuotazione')?.textContent).toUpperCase();
-          const val = T(n.querySelector('.tipoQuotazione_1')?.textContent);
-          if (lab === 'UNDER' && !under) { under = val; seen++; }
-          else if (lab === 'OVER' && !over) { over = val; seen++; }
-        }
-        if (raw && (under || over)) out.push([raw, under, over]);
-      }
-      return JSON.stringify(out);
-    }", btnHandle);
-
-            var lines = new List<(string, string, string)>();
-            try
-            {
-                using var doc = JsonDocument.Parse(json);
-                foreach (var item in doc.RootElement.EnumerateArray())
+                var line = NormalizeOUTotalLine(rawLine);
+                if (line == "2.5")
                 {
-                    var raw = item[0].GetString() ?? "";
-                    var under = item[1].GetString() ?? "";
-                    var over = item[2].GetString() ?? "";
-                    if (!string.IsNullOrWhiteSpace(raw) && (!string.IsNullOrWhiteSpace(under) || !string.IsNullOrWhiteSpace(over)))
-                        lines.Add((raw, under, over));
+                    var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                    if (!string.IsNullOrWhiteSpace(under))
+                        sides["UNDER"] = under.Trim();
+
+                    if (!string.IsNullOrWhiteSpace(over))
+                        sides["OVER"] = over.Trim();
+
+                    if (sides.Count > 0)
+                    {
+                        ou["2.5"] = sides;
+                        return;
+                    }
                 }
             }
-            catch { }
-            return lines;
-        }
 
-        private static async Task<List<(string line, string one, string two)>> ParseNearestTTMenuAsync(IPage page, ILocator ttButton)
-        {
-            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { State = WaitForSelectorState.Visible, Timeout = 800 }); } catch { }
+            // 2) DROPDOWN
+            var btn = row.Locator("button.dropdown-toggle").First;
+            if (!await btn.IsVisibleAsync()) return;
 
-            var btnHandle = await ttButton.ElementHandleAsync();
-            if (btnHandle == null) return new();
-
-            string json = await page.EvaluateAsync<string>(@"(button) => {
-      const T = s => (s||'').toString().trim();
-      const vis = el => {
-        if (!el) return false;
-        const s = getComputedStyle(el), r = el.getBoundingClientRect();
-        return s.visibility !== 'hidden' && s.display !== 'none' && r.width > 0 && r.height > 0;
-      };
-      const center = el => { const r = el.getBoundingClientRect(); return {x:(r.left+r.right)/2, y:(r.top+r.bottom)/2}; };
-      const btnC = center(button);
-
-      const menus = Array.from(document.querySelectorAll('.dropdown-menu.show')).filter(vis);
-      if (!menus.length) return '[]';
-      let box = null, best = Infinity;
-      for (const m of menus) {
-        const c = center(m), d2 = (c.x - btnC.x)**2 + (c.y - btnC.y)**2;
-        if (d2 < best) { best = d2; box = m; }
-      }
-      if (!box) return '[]';
-
-      let lists = Array.from(box.querySelectorAll('.dropdown-content .lista-quote.colonne-3')).filter(vis);
-lists = lists.filter(l => l.querySelector('a.dropdown-item'));
-if (!lists.length) lists = Array.from(box.querySelectorAll('.lista-quote.colonne-3')).filter(l => vis(l) && l.querySelector('a.dropdown-item'));
-if (!lists.length) return '[]';
-
-
-      let list = null, b = Infinity;
-      for (const L of lists) {
-        const c = center(L), d2 = (c.x - btnC.x)**2 + (c.y - btnC.y)**2;
-        if (d2 < b) { b = d2; list = L; }
-      }
-      if (!list) return '[]';
-
-      const kids = Array.from(list.children || []);
-      const out = [];
-      for (let i = 0; i < kids.length; i++) {
-        const node = kids[i];
-        if (!(node.matches && node.matches('a.dropdown-item'))) continue;
-
-        const rawLine = T(node.textContent);
-
-        let one = '', two = '', seen = 0;
-        for (let j = i + 1; j < kids.length && seen < 2; j++) {
-          const n = kids[j];
-          if (!(n.matches && n.matches('.contenitoreSingolaQuota'))) continue;
-
-          const lab = T(n.querySelector('.titoloQuotazione')?.textContent).toUpperCase();
-          const val = T(n.querySelector('.tipoQuotazione_1')?.textContent);
-
-          if (lab === '1' && !one) { one = val; seen++; }
-          else if (lab === '2' && !two) { two = val; seen++; }
-        }
-        if (rawLine && (one || two)) out.push([rawLine, one, two]);
-      }
-      return JSON.stringify(out);
-    }", btnHandle);
-
-            var lines = new List<(string, string, string)>();
             try
             {
-                using var doc = JsonDocument.Parse(json);
-                foreach (var item in doc.RootElement.EnumerateArray())
+                await btn.ClickAsync();
+                await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800 });
+
+                var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
+                foreach (var (raw, under, over) in tuples)
                 {
-                    var raw = item.GetArrayLength() > 0 ? item[0].GetString() ?? "" : "";
-                    var one = item.GetArrayLength() > 1 ? item[1].GetString() ?? "" : "";
-                    var two = item.GetArrayLength() > 2 ? item[2].GetString() ?? "" : "";
-                    if (!string.IsNullOrWhiteSpace(raw) && (!string.IsNullOrWhiteSpace(one) || !string.IsNullOrWhiteSpace(two)))
-                        lines.Add((raw, one, two));
+                    var line = NormalizeOUTotalLine(raw);
+                    if (line != "2.5") continue;
+
+                    var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
+                    if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
+
+                    if (sides.Count > 0)
+                    {
+                        ou["2.5"] = sides;
+                        break;
+                    }
                 }
             }
-            catch { }
-            return lines;
+            finally
+            {
+                try { await btn.ClickAsync(new() { Force = true }); } catch { }
+            }
         }
+
+
+        private static async Task<List<string>> GetLeagueLabelsForSport(IPage page)
+        {
+            var leagues = new List<string>();
+
+            var labels = page.Locator("label.custom-control-label");
+            int count = await labels.CountAsync();
+
+            for (int i = 0; i < count; i++)
+            {
+                string text = "";
+                try
+                {
+                    text = (await labels.Nth(i).InnerTextAsync()).Trim();
+                }
+                catch { }
+
+                if (!string.IsNullOrWhiteSpace(text))
+                    leagues.Add(text);
+            }
+
+            return leagues.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
 
 
 
@@ -731,78 +686,70 @@ if (!lists.length) return '[]';
             return leagues;
         }
 
-       private static async Task ClickLeagueAndLoadOdds(IPage page, string leagueName)
-{
-    Console.WriteLine($"Selecting league checkbox: {leagueName}");
-
-    // 🔴 IMPORTANT: click the LEAGUE CHECKBOX LABEL, NOT the country header
-    var leagueLabel = page.Locator(
-        "label.custom-control-label",
-        new PageLocatorOptions { HasTextString = leagueName }
-    ).First;
-
-    if (!await leagueLabel.IsVisibleAsync())
-    {
-        Console.WriteLine($"❌ League checkbox not found: {leagueName}");
-        return;
-    }
-
-    await HandleRandomPopup(page);
-
-    // Click the checkbox label (this selects ONE league only)
-    await leagueLabel.ScrollIntoViewIfNeededAsync();
-    await leagueLabel.ClickAsync();
-    await page.WaitForTimeoutAsync(500);
-    // 🔍 DEBUG: how many leagues are actually selected?
-Console.WriteLine(
-    "Checked leagues: " +
-    await page.Locator("input.custom-control-input:checked").CountAsync()
-);
-
-
-    // ▶ click play arrow (unchanged)
-    var arrowButton = page.Locator(".widget-sel a:has(i.fas.fa-play)");
-
-    if (!await arrowButton.IsVisibleAsync())
-    {
-        Console.WriteLine("❌ ▶ play arrow not visible");
-        return;
-    }
-
-    // Wait until enabled
-    for (int i = 0; i < 10; i++)
-    {
-        var disabled = await arrowButton.GetAttributeAsync("href-disabled");
-        if (disabled == null) break;
-        await page.WaitForTimeoutAsync(300);
-    }
-
-    Console.WriteLine("▶ Clicking play arrow...");
-    await arrowButton.ClickAsync();
-
-    // Wait for fixtures
-    for (int i = 0; i < 10; i++)
-    {
-        if (await page.Locator(".tabellaQuoteSquadre").CountAsync() > 0)
+        private static async Task ClickLeagueAndLoadOdds(IPage page, string leagueName)
         {
-            Console.WriteLine("✅ Fixtures loaded");
-            return;
+            Console.WriteLine($"Selecting league checkbox: {leagueName}");
+
+            // 🔴 IMPORTANT: click the LEAGUE CHECKBOX LABEL, NOT the country header
+            var leagueLabel = page.Locator(
+                "label.custom-control-label",
+                new PageLocatorOptions { HasTextString = leagueName }
+            ).First;
+
+            if (!await leagueLabel.IsVisibleAsync())
+            {
+                Console.WriteLine($"❌ League checkbox not found: {leagueName}");
+                return;
+            }
+
+            await HandleRandomPopup(page);
+
+            // Click the checkbox label (this selects ONE league only)
+            await leagueLabel.ScrollIntoViewIfNeededAsync();
+            await leagueLabel.ClickAsync();
+            await page.WaitForTimeoutAsync(500);
+            // 🔍 DEBUG: how many leagues are actually selected?
+            Console.WriteLine(
+                "Checked leagues: " +
+                await page.Locator("input.custom-control-input:checked").CountAsync()
+            );
+
+
+            // ▶ click play arrow (unchanged)
+            var arrowButton = page.Locator(".widget-sel a:has(i.fas.fa-play)");
+
+            if (!await arrowButton.IsVisibleAsync())
+            {
+                Console.WriteLine("❌ ▶ play arrow not visible");
+                return;
+            }
+
+            // Wait until enabled
+            for (int i = 0; i < 10; i++)
+            {
+                var disabled = await arrowButton.GetAttributeAsync("href-disabled");
+                if (disabled == null) break;
+                await page.WaitForTimeoutAsync(300);
+            }
+
+            Console.WriteLine("▶ Clicking play arrow...");
+            await arrowButton.ClickAsync();
+
+            // Wait for fixtures
+            for (int i = 0; i < 10; i++)
+            {
+                if (await page.Locator(".tabellaQuoteSquadre").CountAsync() > 0)
+                {
+                    Console.WriteLine("✅ Fixtures loaded");
+                    return;
+                }
+                await page.WaitForTimeoutAsync(500);
+            }
+
+            Console.WriteLine("⚠ Fixtures not detected, continuing anyway");
         }
-        await page.WaitForTimeoutAsync(500);
-    }
 
-    Console.WriteLine("⚠ Fixtures not detected, continuing anyway");
-}
 
-        private class MatchData
-        {
-            public string Teams { get; set; }
-            public Dictionary<string, string> Odds { get; set; }
-
-            // Marathonbet parity:
-            public Dictionary<string, Dictionary<string, string>> TTPlusHandicap { get; set; }
-            public Dictionary<string, Dictionary<string, string>> OUTotals { get; set; }
-        }
 
         // === Eurobet-compatible models (numeric odds) ===
         public class OddsSchemaOutNode
@@ -818,19 +765,19 @@ Console.WriteLine(
         }
 
 
-private static async Task UncheckAllLeagues_Domusbet(IPage page)
-{
-    var checkedLeagues = page.Locator(
-        "label.custom-control-label input[type='checkbox']:checked"
-    );
+        private static async Task UncheckAllLeagues_Domusbet(IPage page)
+        {
+            var checkedLeagues = page.Locator(
+                "label.custom-control-label input[type='checkbox']:checked"
+            );
 
-    int count = await checkedLeagues.CountAsync();
-    for (int i = 0; i < count; i++)
-    {
-        await checkedLeagues.Nth(i).ClickAsync();
-        await page.WaitForTimeoutAsync(100);
-    }
-}
+            int count = await checkedLeagues.CountAsync();
+            for (int i = 0; i < count; i++)
+            {
+                await checkedLeagues.Nth(i).ClickAsync();
+                await page.WaitForTimeoutAsync(100);
+            }
+        }
 
 
         // Loose numeric parser: "1,85" → 1.85; returns null if not numeric
@@ -857,638 +804,6 @@ private static async Task UncheckAllLeagues_Domusbet(IPage page)
 
         // ===== ADD: American Football 3-phase extraction (1-X-2 -> U/O -> Handicap) =====
         // === NEW: American Football 3-phase extractor (1-X-2 → Under/Over → Handicap) ===
-        private static async Task ExtractAmericanFootballThreePhaseAsync(IPage page, string fileName)
-        {
-            Console.WriteLine("AF: Phase 0 - scanning fixtures list...");
-            var matchesList = new List<(string Teams, Dictionary<string, string> BaseOdds,
-                                        Dictionary<string, Dictionary<string, string>> OUTotals,
-                                        Dictionary<string, Dictionary<string, string>> Hcp)>();
-
-            var matchContainers = page.Locator(".tabellaQuoteSquadre");
-            int matchCount = await matchContainers.CountAsync();
-            Console.WriteLine($"AF: fixtures found: {matchCount}");
-
-            static async Task<string?> ReadTeamsAsync(ILocator row)
-            {
-                try
-                {
-                    var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
-                    var teams = new List<string>();
-                    foreach (var t in bolds)
-                    {
-                        var cleaned = (t ?? "").Replace('\u00A0', ' ').Trim();
-                        if (string.IsNullOrWhiteSpace(cleaned)) continue;
-                        var norm = Regex.Replace(cleaned, @"\s+", " ");
-                        if (norm.Equals("vs", StringComparison.OrdinalIgnoreCase)) continue;
-                        teams.Add(norm);
-                        if (teams.Count == 2) break;
-                    }
-                    if (teams.Count == 2) return $"{teams[0]} vs {teams[1]}";
-                }
-                catch { }
-                return null;
-            }
-
-            static async Task<(string line, string under, string over)?> ReadInlineOUAsync(ILocator row)
-                => await ExtractInlineOUTotalsAsync(row);
-
-            static async Task<(string line, string one, string two)?> ReadInlineHcpAsync(ILocator row)
-                => await ExtractInlineHcpNoDropdownAsync(row);
-
-            static async Task ClickAFMacroAsync(IPage page, string macroText)
-            {
-                try
-                {
-                    var sel = $"div.elemento-macro.elementoDropdown:has(p:has-text('{macroText}'))";
-                    var btn = page.Locator(sel).First;
-                    if (await btn.IsVisibleAsync(new() { Timeout = 800 }))
-                    {
-                        var cls = await btn.GetAttributeAsync("class") ?? "";
-                        if (cls.IndexOf("icona-selezionata", StringComparison.OrdinalIgnoreCase) >= 0) return;
-
-                        await btn.ScrollIntoViewIfNeededAsync();
-                        await btn.ClickAsync(new() { Timeout = 2000 });
-                        await page.WaitForTimeoutAsync(250);
-                    }
-                }
-                catch { }
-            }
-
-            // Phase 1 — 1-X-2
-            Console.WriteLine("AF: Phase 1 - extracting 1-X-2...");
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                // keep your existing scroll rhythm
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(250);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var baseOdds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                try
-                {
-                    var grid = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var cells = grid.Locator(
-                        "div.gridInterernaQuotazioni .contenitoreSingolaQuota, " +
-                        "div.tabellaQuoteNew .contenitoreSingolaQuota, " +
-                        ".gridInterernaQuotazioni .contenitoreSingolaQuota, " +
-                        ".tabellaQuoteNew .contenitoreSingolaQuota");
-
-                    int cCount = await cells.CountAsync();
-                    for (int j = 0; j < cCount; j++)
-                    {
-                        var cell = cells.Nth(j);
-                        try
-                        {
-                            string label = (await cell.Locator(".titoloQuotazione").InnerTextAsync()).Trim().ToUpperInvariant();
-                            string value = (await cell.Locator(".tipoQuotazione_1").InnerTextAsync()).Trim();
-
-                            if (label == "1" || label == "2" || label == "X")
-                            {
-                                if (!baseOdds.ContainsKey(label)) baseOdds[label] = value;
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-
-                matchesList.Add((teams!, baseOdds,
-                    new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase),
-                    new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)));
-            }
-
-            // Phase 2 — Under/Over
-            Console.WriteLine("AF: Phase 2 - clicking Under/Over header and extracting...");
-            await ClickAFMacroAsync(page, "Under/Over");
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(250);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matchesList.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-                var entry = matchesList[idx];
-
-                // inline OU
-                try
-                {
-                    var inline = await ReadInlineOUAsync(row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First);
-                    if (inline is { } got)
-                    {
-                        var norm = NormalizeOUTotalLine(got.line);
-                        if (!string.IsNullOrWhiteSpace(norm))
-                        {
-                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                            if (!string.IsNullOrWhiteSpace(got.under)) sides["UNDER"] = got.under.Trim();
-                            if (!string.IsNullOrWhiteSpace(got.over)) sides["OVER"] = got.over.Trim();
-                            if (sides.Count > 0) entry.OUTotals[norm] = sides;
-                        }
-                    }
-                }
-                catch { }
-
-                // dropdown OU
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var buttons = r.Locator("button.dropdown-toggle");
-                    int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-
-                    for (int b = 0; b < btnCount; b++)
-                    {
-                        var btn = buttons.Nth(b);
-                        try
-                        {
-                            if (!await btn.IsVisibleAsync(new() { Timeout = 300 })) continue;
-                            await btn.ScrollIntoViewIfNeededAsync();
-                            await btn.ClickAsync(new() { Timeout = 1200 });
-                            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-
-                            var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
-                            foreach (var (raw, under, over) in tuples)
-                            {
-                                var line = NormalizeOUTotalLine(raw);
-                                if (string.IsNullOrWhiteSpace(line)) continue;
-                                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                                if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                                if (sides.Count > 0) entry.OUTotals[line] = sides;
-                            }
-                        }
-                        catch { }
-                        finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-                    }
-                }
-                catch { }
-
-                matchesList[idx] = entry;
-            }
-
-            // Phase 3 — Handicap
-            Console.WriteLine("AF: Phase 3 - clicking Handicap header and extracting...");
-            await ClickAFMacroAsync(page, "Handicap");
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                }
-                catch { }
-                await page.WaitForTimeoutAsync(250);
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matchesList.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-                var entry = matchesList[idx];
-
-                // inline handicap
-                try
-                {
-                    var inline = await ReadInlineHcpAsync(row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First);
-                    if (inline is { } h)
-                    {
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(h.one)) sides["1"] = h.one;
-                        if (!string.IsNullOrWhiteSpace(h.two)) sides["2"] = h.two;
-                        if (sides.Count > 0)
-                        {
-                            var line = NormalizeHcpLine(h.line);
-                            if (!string.IsNullOrWhiteSpace(line)) entry.Hcp[line] = sides;
-                        }
-                    }
-                }
-                catch { }
-
-                // dropdown handicap
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var buttons = r.Locator("button.dropdown-toggle");
-                    int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-
-                    for (int b = 0; b < btnCount; b++)
-                    {
-                        var btn = buttons.Nth(b);
-                        try
-                        {
-                            if (!await btn.IsVisibleAsync(new() { Timeout = 300 })) continue;
-                            await btn.ScrollIntoViewIfNeededAsync();
-                            await btn.ClickAsync(new() { Timeout = 1200 });
-                            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-
-                            var tuples = await ParseNearestTTMenuAsync(page, btn); // (raw, 1, 2)
-                            foreach (var (raw, one, two) in tuples)
-                            {
-                                var line = NormalizeHcpLine(raw);
-                                if (string.IsNullOrWhiteSpace(line)) continue;
-                                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                                if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                                if (sides.Count > 0) entry.Hcp[line] = sides;
-                            }
-                        }
-                        catch { }
-                        finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-                    }
-                }
-                catch { }
-
-                matchesList[idx] = entry;
-            }
-
-            // Build + POST + export (same as your end section)
-            Console.WriteLine("AF: Building payloads...");
-            var eurobetShape = new List<Dictionary<string, object>>();
-            foreach (var m in matchesList)
-            {
-                var payload = BuildClientPayload(
-                    teams: m.Teams,
-                    sportLabel: "americanfootball",
-                    isSoccer: false,
-                    baseOdds: m.BaseOdds,
-                    ouTotals: m.OUTotals,
-                    oneTwoHandicapLines: m.Hcp
-                );
-                eurobetShape.Add(payload);
-            }
-
-            int posted = 0, failed = 0;
-            foreach (var payload in eurobetShape)
-            {
-                string teams = payload.TryGetValue("Teams", out var tObj) ? Convert.ToString(tObj) ?? "?" : "?";
-                var (ok, respBody) = await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
-                if (ok) posted++; else failed++;
-                Console.WriteLine($"{(ok ? "✅" : "❌")} [Domusbet AF] {teams} → {respBody}");
-                await Task.Delay(250);
-            }
-            Console.WriteLine($"POST summary [Domusbet AF]: {posted} ok, {failed} failed.");
-
-            var jsonOutput = JsonSerializer.Serialize(
-                eurobetShape,
-                new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                });
-
-            await File.WriteAllTextAsync(fileName, jsonOutput, Encoding.UTF8);
-            Console.WriteLine($"\n✅ AF Eurobet-identical JSON exported to {fileName}");
-        }
-
-
-        // [ADD START — ExtractBaseballThreePhaseAsync]
-        // === NEW: Baseball 3-phase extractor (1-X-2 → Under/Over → Handicap) ===
-        private static async Task ExtractBaseballThreePhaseAsync(IPage page, string fileName)
-        {
-            Console.WriteLine("BB: Phase 0 - scanning fixtures list...");
-            var matchesList = new List<(string Teams, Dictionary<string, string> BaseOdds,
-                                        Dictionary<string, Dictionary<string, string>> OUTotals,
-                                        Dictionary<string, Dictionary<string, string>> Hcp)>();
-
-            var matchContainers = page.Locator(".tabellaQuoteSquadre");
-            int matchCount = await matchContainers.CountAsync();
-            Console.WriteLine($"BB: fixtures found: {matchCount}");
-
-            static async Task<string?> ReadTeamsAsync(ILocator row)
-            {
-                try
-                {
-                    var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
-                    var teams = new List<string>();
-                    foreach (var t in bolds)
-                    {
-                        var cleaned = (t ?? "").Replace('\u00A0', ' ').Trim();
-                        if (string.IsNullOrWhiteSpace(cleaned)) continue;
-                        var norm = Regex.Replace(cleaned, @"\s+", " ");
-                        if (norm.Equals("vs", StringComparison.OrdinalIgnoreCase)) continue;
-                        teams.Add(norm);
-                        if (teams.Count == 2) break;
-                    }
-                    if (teams.Count == 2) return $"{teams[0]} vs {teams[1]}";
-                }
-                catch { }
-                return null;
-            }
-
-            static async Task<(string line, string under, string over)?> ReadInlineOUAsync(ILocator row)
-                => await ExtractInlineOUTotalsAsync(row);
-
-            static async Task<(string line, string one, string two)?> ReadInlineHcpAsync(ILocator row)
-                => await ExtractInlineHcpNoDropdownAsync(row);
-
-            static async Task ClickBBMacroAsync(IPage page, string macroText)
-            {
-                try
-                {
-                    var sel = $"div.elemento-macro.elementoDropdown:has(p:has-text('{macroText}'))";
-                    var btn = page.Locator(sel).First;
-                    if (await btn.IsVisibleAsync(new() { Timeout = 800 }))
-                    {
-                        var cls = await btn.GetAttributeAsync("class") ?? "";
-                        if (cls.IndexOf("icona-selezionata", StringComparison.OrdinalIgnoreCase) >= 0) return;
-
-                        await btn.ScrollIntoViewIfNeededAsync();
-                        await btn.ClickAsync(new() { Timeout = 2000 });
-                        await page.WaitForTimeoutAsync(250);
-                    }
-                }
-                catch { }
-            }
-
-            // Phase 1 — 1-X-2
-            Console.WriteLine("BB: Phase 1 - extracting 1-X-2...");
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(250);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var baseOdds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                try
-                {
-                    var grid = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var cells = grid.Locator(
-                        "div.gridInterernaQuotazioni .contenitoreSingolaQuota, " +
-                        "div.tabellaQuoteNew .contenitoreSingolaQuota, " +
-                        ".gridInterernaQuotazioni .contenitoreSingolaQuota, " +
-                        ".tabellaQuoteNew .contenitoreSingolaQuota");
-
-                    int cCount = await cells.CountAsync();
-                    for (int j = 0; j < cCount; j++)
-                    {
-                        var cell = cells.Nth(j);
-                        try
-                        {
-                            string label = (await cell.Locator(".titoloQuotazione").InnerTextAsync()).Trim().ToUpperInvariant();
-                            string value = (await cell.Locator(".tipoQuotazione_1").InnerTextAsync()).Trim();
-
-                            if (label == "1" || label == "2" || label == "X")
-                            {
-                                if (!baseOdds.ContainsKey(label)) baseOdds[label] = value;
-                            }
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-
-                matchesList.Add((teams!, baseOdds,
-                    new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase),
-                    new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)));
-            }
-
-            // Phase 2 — Under/Over
-            Console.WriteLine("BB: Phase 2 - clicking Under/Over header and extracting...");
-            await ClickBBMacroAsync(page, "Under/Over");
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(250);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matchesList.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-                var entry = matchesList[idx];
-
-                // inline OU
-                try
-                {
-                    var inline = await ReadInlineOUAsync(row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First);
-                    if (inline is { } got)
-                    {
-                        var norm = NormalizeOUTotalLine(got.line);
-                        if (!string.IsNullOrWhiteSpace(norm))
-                        {
-                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                            if (!string.IsNullOrWhiteSpace(got.under)) sides["UNDER"] = got.under.Trim();
-                            if (!string.IsNullOrWhiteSpace(got.over)) sides["OVER"] = got.over.Trim();
-                            if (sides.Count > 0) entry.OUTotals[norm] = sides;
-                        }
-                    }
-                }
-                catch { }
-
-                // dropdown OU
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var buttons = r.Locator("button.dropdown-toggle");
-                    int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-
-                    for (int b = 0; b < btnCount; b++)
-                    {
-                        var btn = buttons.Nth(b);
-                        try
-                        {
-                            if (!await btn.IsVisibleAsync(new() { Timeout = 300 })) continue;
-                            await btn.ScrollIntoViewIfNeededAsync();
-                            await btn.ClickAsync(new() { Timeout = 1200 });
-                            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-
-                            var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
-                            foreach (var (raw, under, over) in tuples)
-                            {
-                                var line = NormalizeOUTotalLine(raw);
-                                if (string.IsNullOrWhiteSpace(line)) continue;
-                                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                                if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                                if (sides.Count > 0) entry.OUTotals[line] = sides;
-                            }
-                        }
-                        catch { }
-                        finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-                    }
-                }
-                catch { }
-
-                matchesList[idx] = entry;
-            }
-
-            // Phase 3 — Handicap
-            Console.WriteLine("BB: Phase 3 - clicking Handicap header and extracting...");
-            await ClickBBMacroAsync(page, "Handicap");
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                }
-                catch { }
-                await page.WaitForTimeoutAsync(250);
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matchesList.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-                var entry = matchesList[idx];
-
-                // inline handicap
-                try
-                {
-                    var inline = await ReadInlineHcpAsync(row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First);
-                    if (inline is { } h)
-                    {
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(h.one)) sides["1"] = h.one;
-                        if (!string.IsNullOrWhiteSpace(h.two)) sides["2"] = h.two;
-                        if (sides.Count > 0)
-                        {
-                            var line = NormalizeHcpLine(h.line);
-                            if (!string.IsNullOrWhiteSpace(line)) entry.Hcp[line] = sides;
-                        }
-                    }
-                }
-                catch { }
-
-                // dropdown handicap
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var buttons = r.Locator("button.dropdown-toggle");
-                    int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-
-                    for (int b = 0; b < btnCount; b++)
-                    {
-                        var btn = buttons.Nth(b);
-                        try
-                        {
-                            if (!await btn.IsVisibleAsync(new() { Timeout = 300 })) continue;
-                            await btn.ScrollIntoViewIfNeededAsync();
-                            await btn.ClickAsync(new() { Timeout = 1200 });
-                            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-
-                            var tuples = await ParseNearestTTMenuAsync(page, btn); // (raw, 1, 2)
-                            foreach (var (raw, one, two) in tuples)
-                            {
-                                var line = NormalizeHcpLine(raw);
-                                if (string.IsNullOrWhiteSpace(line)) continue;
-                                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                                if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                                if (sides.Count > 0) entry.Hcp[line] = sides;
-                            }
-                        }
-                        catch { }
-                        finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-                    }
-                }
-                catch { }
-
-                matchesList[idx] = entry;
-            }
-
-            // Build + POST + export
-            Console.WriteLine("BB: Building payloads...");
-            var eurobetShape = new List<Dictionary<string, object>>();
-            foreach (var m in matchesList)
-            {
-                var payload = BuildClientPayload(
-                    teams: m.Teams,
-                    sportLabel: "baseball",
-                    isSoccer: false,
-                    baseOdds: m.BaseOdds,
-                    ouTotals: m.OUTotals,
-                    oneTwoHandicapLines: m.Hcp
-                );
-                eurobetShape.Add(payload);
-            }
-
-            int posted = 0, failed = 0;
-            foreach (var payload in eurobetShape)
-            {
-                string teams = payload.TryGetValue("Teams", out var tObj) ? Convert.ToString(tObj) ?? "?" : "?";
-                var (ok, respBody) = await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
-                if (ok) posted++; else failed++;
-                Console.WriteLine($"{(ok ? "✅" : "❌")} [Domusbet BB] {teams} → {respBody}");
-                await Task.Delay(250);
-            }
-            Console.WriteLine($"POST summary [Domusbet BB]: {posted} ok, {failed} failed.");
-
-            var jsonOutput = JsonSerializer.Serialize(
-                eurobetShape,
-                new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                });
-
-            await File.WriteAllTextAsync(fileName, jsonOutput, Encoding.UTF8);
-            Console.WriteLine($"\n✅ BB Eurobet-identical JSON exported to {fileName}");
-        }
-        // [ADD END — ExtractBaseballThreePhaseAsync]
 
         // Click a macro by preferred data-ids, else by visible <p> text.
         // Skips 'Antepost' strips, closes open dropdowns, retries + scrolls into view.
@@ -1595,144 +910,6 @@ private static async Task UncheckAllLeagues_Domusbet(IPage page)
         }
 
 
-        // Build EXACT Eurobet master payload shape for Domus data
-        // Build EXACT Eurobet master payload shape for Domus data (explicit sport label)
-        // Build EXACT Eurobet master payload shape for Domus data (explicit sport label)
-        // ===== REPLACE: BuildClientPayload(...) ENTIRE METHOD =====
-        // ===== REPLACE ENTIRE METHOD: BuildClientPayload(...) =====
-        private static Dictionary<string, object> BuildClientPayload(
-            string teams,
-            string sportLabel,                                  // e.g. "americanfootball"
-            bool isSoccer,                                      // soccer-specific behavior
-            Dictionary<string, string> baseOdds,                // "1","X","2", etc.
-            Dictionary<string, Dictionary<string, string>> ouTotals,   // line -> { "UNDER": "...", "OVER": "..." }
-            Dictionary<string, Dictionary<string, string>> oneTwoHandicapLines // line -> { "1": "...", "2": "..." }
-        )
-        {
-            var odds = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-
-            // --- Base odds ---
-            if (baseOdds != null)
-            {
-                if (isSoccer)
-                {
-                    if (baseOdds.TryGetValue("1", out var s1) && TryParseDoubleLoose(s1) is double d1) odds["1"] = d1;
-                    if (baseOdds.TryGetValue("X", out var sx) && TryParseDoubleLoose(sx) is double dx) odds["X"] = dx;
-                    if (baseOdds.TryGetValue("2", out var s2) && TryParseDoubleLoose(s2) is double d2) odds["2"] = d2;
-                     if (baseOdds.TryGetValue("1X", out var s1x) && TryParseDoubleLoose(s1x) is double d1x) odds["1X"] = d1x;
-        if (baseOdds.TryGetValue("12", out var s12) && TryParseDoubleLoose(s12) is double d12) odds["12"] = d12;
-        if (baseOdds.TryGetValue("X2", out var sx2) && TryParseDoubleLoose(sx2) is double dx2) odds["X2"] = dx2;
-
-                    if (baseOdds.TryGetValue("GOAL", out var sgg) && TryParseDoubleLoose(sgg) is double dgg) odds["GG"] = dgg;
-                    if (baseOdds.TryGetValue("NOGOAL", out var sng) && TryParseDoubleLoose(sng) is double dng) odds["NG"] = dng;
-                }
-                
-                else
-                {
-                    // Non-soccer defaults
-                    // Non-soccer defaults: 1/2
-                    if (baseOdds.TryGetValue("1", out var s1) && TryParseDoubleLoose(s1) is double d1) odds["1"] = d1;
-                    if (baseOdds.TryGetValue("2", out var s2) && TryParseDoubleLoose(s2) is double d2) odds["2"] = d2;
-
-                    // ✅ Rugby supports draw "X"
-                    if (sportLabel.Equals("rugby", StringComparison.OrdinalIgnoreCase) &&
-                        baseOdds.TryGetValue("X", out var sx) && TryParseDoubleLoose(sx) is double dxR)
-                    {
-                        odds["X"] = dxR;
-                    }
-
-                    // ✅ American Football: include X if present on the grid
-                    if (sportLabel.Equals("americanfootball", StringComparison.OrdinalIgnoreCase) &&
-                        baseOdds.TryGetValue("X", out var sxa) && TryParseDoubleLoose(sxa) is double dxA)
-                    {
-                        odds["X"] = dxA;
-                    }
-                    // [ADD START — Ice Hockey include X]
-                    // ✅ Ice Hockey: include X if present on the grid
-                    if (sportLabel.Equals("icehockey", StringComparison.OrdinalIgnoreCase) &&
-                        baseOdds.TryGetValue("X", out var sxh) && TryParseDoubleLoose(sxh) is double dxH)
-                    {
-                        odds["X"] = dxH;
-                    }
-                    // [ADD END — Ice Hockey include X]
-
-                    // [ADD START — Baseball include X]
-                    // ✅ Baseball: include X if present on the grid
-                    if (sportLabel.Equals("baseball", StringComparison.OrdinalIgnoreCase) &&
-                        baseOdds.TryGetValue("X", out var sxb) && TryParseDoubleLoose(sxb) is double dxb)
-                    {
-                        odds["X"] = dxb;
-                    }
-                    // [ADD END — Baseball include X]
-
-                }
-            }
-
-            // --- O/U ---
-            if (ouTotals != null && ouTotals.Count > 0)
-            {
-                var ouDict = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var (lineRaw, sides) in ouTotals)
-                {
-                    var lineKey = ExtractNumericKey(lineRaw, allowSign: false); // e.g., "41.5"
-                    if (string.IsNullOrEmpty(lineKey)) continue;
-
-                    // Soccer keeps ONLY 2.5; others keep all lines
-                    if (isSoccer && !lineKey.Equals("2.5", StringComparison.Ordinal)) continue;
-
-                    sides.TryGetValue("UNDER", out var uStr);
-                    sides.TryGetValue("OVER", out var oStr);
-
-                    var u = TryParseDoubleLoose(uStr);
-                    var o = TryParseDoubleLoose(oStr);
-
-                    if (u.HasValue || o.HasValue)
-                    {
-                        ouDict[isSoccer ? "2.5" : lineKey] = new Dictionary<string, double?> { { "U", u }, { "O", o } };
-                    }
-                }
-
-                if (ouDict.Count > 0) odds["O/U"] = ouDict;
-            }
-
-            // --- Handicap (keep for non-soccer) ---
-            if (!isSoccer && oneTwoHandicapLines != null && oneTwoHandicapLines.Count > 0)
-            {
-                var hcap = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var (lineRaw, sides) in oneTwoHandicapLines)
-                {
-                    var lineKey = ExtractNumericKey(lineRaw, allowSign: true); // e.g., "+6.5"
-                    if (string.IsNullOrEmpty(lineKey)) continue;
-
-                    sides.TryGetValue("1", out var s1);
-                    sides.TryGetValue("2", out var s2);
-
-                    var v1 = TryParseDoubleLoose(s1);
-                    var v2 = TryParseDoubleLoose(s2);
-
-                    if (v1.HasValue || v2.HasValue)
-                        hcap[lineKey] = new Dictionary<string, double?> { { "1", v1 }, { "2", v2 } };
-                }
-
-                if (hcap.Count > 0) odds["1 2 + Handicap"] = hcap;
-            }
-
-   var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
-{
-    ["sport"] = sportLabel,
-    ["Teams"] = teams,
-    ["Bookmaker"] = "Domusbet",
-    ["Odds"] = odds
-};
-
-// Always include ISO-8601 UTC (same format Basketball used)
-result["scraped_at_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
-
-return result;
-
-        }
 
         // ===== ADD BELOW: helper — ensure Rugby Handicap macro is ON =====
         private static async Task EnsureRugbyHandicapViewAsync(IPage page)
@@ -2140,509 +1317,6 @@ return result;
             catch { return false; }
         }
         // Normal Ice Hockey flow: (1) base 1-X-2, then (2) Under/Over, then (3) T/T Handicap
-        private static async Task ExtractIceHockeyThreeStepAsync(IPage page, string fileName)
-        {
-            Console.WriteLine("HK: Phase 0 - scanning fixtures list...");
-            var matchContainers = page.Locator(".tabellaQuoteSquadre");
-            int matchCount = await matchContainers.CountAsync();
-            Console.WriteLine($"HK: fixtures found: {matchCount}");
-
-            var matches = new List<(string Teams,
-                                    Dictionary<string, string> BaseOdds,
-                                    Dictionary<string, Dictionary<string, string>> OUTotals,
-                                    Dictionary<string, Dictionary<string, string>> Hcp)>();
-
-            // helper to read teams
-            static async Task<string?> ReadTeamsAsync(ILocator row)
-            {
-                try
-                {
-                    var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
-                    var teams = new List<string>();
-                    foreach (var t in bolds)
-                    {
-                        var cleaned = (t ?? "").Replace('\u00A0', ' ').Trim();
-                        if (string.IsNullOrWhiteSpace(cleaned)) continue;
-                        var norm = Regex.Replace(cleaned, @"\s+", " ");
-                        if (norm.Equals("vs", StringComparison.OrdinalIgnoreCase)) continue;
-                        teams.Add(norm);
-                        if (teams.Count == 2) break;
-                    }
-                    if (teams.Count == 2) return $"{teams[0]} vs {teams[1]}";
-                }
-                catch { }
-                return null;
-            }
-
-            // ---------- Phase 1: 1-X-2 ----------
-            Console.WriteLine("HK: Phase 1 - extracting 1-X-2...");
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(200);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var baseOdds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                try
-                {
-                    var grid = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var cells = grid.Locator("div.gridInterernaQuotazioni .contenitoreSingolaQuota, div.tabellaQuoteNew .contenitoreSingolaQuota, .gridInterernaQuotazioni .contenitoreSingolaQuota, .tabellaQuoteNew .contenitoreSingolaQuota");
-                    int cCount = await cells.CountAsync();
-                    for (int j = 0; j < cCount; j++)
-                    {
-                        var cell = cells.Nth(j);
-                        try
-                        {
-                            string label = (await cell.Locator(".titoloQuotazione").InnerTextAsync()).Trim().ToUpperInvariant();
-                            string value = (await cell.Locator(".tipoQuotazione_1").InnerTextAsync()).Trim();
-                            if (label is "1" or "X" or "2")
-                                if (!baseOdds.ContainsKey(label)) baseOdds[label] = value;
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-
-                matches.Add((teams!, baseOdds,
-                    new(StringComparer.OrdinalIgnoreCase), // OU
-                    new(StringComparer.OrdinalIgnoreCase)  // Hcp
-                ));
-            }
-
-            // ---------- Phase 2: Under/Over ----------
-            Console.WriteLine("HK: Phase 2 - selecting Under/Over...");
-            await ClickUnderOverExactAsync(page);
-            await page.WaitForTimeoutAsync(150);
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(180);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matches.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-                var entry = matches[idx];
-
-                // inline O/U
-                try
-                {
-                    var inline = await ExtractInlineOUTotalsAsync(row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First);
-                    if (inline is { } got)
-                    {
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(got.under)) sides["UNDER"] = got.under.Trim();
-                        if (!string.IsNullOrWhiteSpace(got.over)) sides["OVER"] = got.over.Trim();
-                        var norm = NormalizeOUTotalLine(got.line);
-                        if (!string.IsNullOrWhiteSpace(norm) && sides.Count > 0) entry.OUTotals[norm] = sides;
-                    }
-                }
-                catch { }
-
-                // dropdown O/U
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var btn = r.Locator(".gridInterernaQuotazioni button.dropdown-toggle:not(.dropdown-toggle-no-arrow)").First;
-                    if (await btn.IsVisibleAsync(new() { Timeout = 350 }))
-                    {
-                        await btn.ScrollIntoViewIfNeededAsync();
-                        await btn.ClickAsync(new() { Timeout = 1200 });
-                        try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 900, State = WaitForSelectorState.Visible }); } catch { }
-                        var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
-                        foreach (var (raw, under, over) in tuples)
-                        {
-                            var line = NormalizeOUTotalLine(raw);
-                            if (string.IsNullOrWhiteSpace(line)) continue;
-                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                            if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                            if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                            if (sides.Count > 0) entry.OUTotals[line] = sides;
-                        }
-                        try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { }
-                    }
-                }
-                catch { }
-
-                matches[idx] = entry;
-            }
-
-            // ---------- Phase 3: T/T Handicap ----------
-            Console.WriteLine("HK: Phase 3 - selecting T/T Handicap...");
-            await ClickHandicapExactAsync(page);
-            await page.WaitForTimeoutAsync(150);
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(180);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matches.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-                var entry = matches[idx];
-
-                // inline handicap
-                try
-                {
-                    var inline = await ExtractInlineHcpNoDropdownAsync(row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First);
-                    if (inline is { } h)
-                    {
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(h.one)) sides["1"] = h.one.Trim();
-                        if (!string.IsNullOrWhiteSpace(h.two)) sides["2"] = h.two.Trim();
-                        var line = NormalizeHcpLine(h.line);
-                        if (!string.IsNullOrWhiteSpace(line) && sides.Count > 0) entry.Hcp[line] = sides;
-                    }
-                }
-                catch { }
-
-                // dropdown handicap
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var buttons = r.Locator("button.dropdown-toggle");
-                    int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-                    for (int b = 0; b < btnCount; b++)
-                    {
-                        var btn = buttons.Nth(b);
-                        try
-                        {
-                            if (!await btn.IsVisibleAsync(new() { Timeout = 350 })) continue;
-                            await btn.ScrollIntoViewIfNeededAsync();
-                            await btn.ClickAsync(new() { Timeout = 1200 });
-                            try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 900, State = WaitForSelectorState.Visible }); } catch { }
-                            var tuples = await ParseNearestTTMenuAsync(page, btn);
-                            foreach (var (raw, one, two) in tuples)
-                            {
-                                var line = NormalizeHcpLine(raw);
-                                if (string.IsNullOrWhiteSpace(line)) continue;
-                                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                                if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                                if (sides.Count > 0) entry.Hcp[line] = sides;
-                            }
-                            // one dropdown per row is enough
-                            break;
-                        }
-                        catch { }
-                        finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-                    }
-                }
-                catch { }
-
-                matches[idx] = entry;
-            }
-
-            // ---------- Build + POST + export ----------
-            Console.WriteLine("HK: Building payloads...");
-            var eurobetShape = new List<Dictionary<string, object>>();
-            foreach (var m in matches)
-            {
-                var payload = BuildClientPayload(
-                    teams: m.Teams,
-                    sportLabel: "icehockey",
-                    isSoccer: false,
-                    baseOdds: m.BaseOdds,
-                    ouTotals: m.OUTotals,
-                    oneTwoHandicapLines: m.Hcp
-                );
-                eurobetShape.Add(payload);
-            }
-
-            int posted = 0, failed = 0;
-            foreach (var payload in eurobetShape)
-            {
-                    payload["scraped_at_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
-
-                string teams = payload.TryGetValue("Teams", out var tObj) ? Convert.ToString(tObj) ?? "?" : "?";
-                var (ok, respBody) = await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
-                if (ok) posted++; else failed++;
-                Console.WriteLine($"{(ok ? "✅" : "❌")} [Domusbet HK] {teams} → {respBody}");
-                await Task.Delay(250);
-            }
-            Console.WriteLine($"POST summary [Domusbet HK]: {posted} ok, {failed} failed.");
-
-            var jsonOutput = JsonSerializer.Serialize(
-                eurobetShape,
-                new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                });
-
-            await File.WriteAllTextAsync(fileName, jsonOutput, Encoding.UTF8);
-            Console.WriteLine($"\n✅ HK Eurobet-identical JSON exported to {fileName}");
-        }
-
-
-        // === NEW: Ice Hockey 2-phase extractor (1-X-2 → Under/Over) ===
-        private static async Task ExtractIceHockeyTwoPhaseAsync(IPage page, string fileName)
-        {
-            Console.WriteLine("HK: Phase 0 - scanning fixtures list...");
-            var matchContainers = page.Locator(".tabellaQuoteSquadre");
-            int matchCount = await matchContainers.CountAsync();
-            Console.WriteLine($"HK: fixtures found: {matchCount}");
-            // NEW: click Under/Over first, then pause (as requested)
-            Console.WriteLine("HK: selecting Under/Over macro...");
-            var ouSelected = await ClickUnderOverExactAsync(page);
-            Console.WriteLine($"HK: Under/Over selected = {ouSelected}");
-            await page.WaitForTimeoutAsync(800); // pause
-
-
-            var matchesList = new List<(string Teams,
-                                        Dictionary<string, string> BaseOdds,
-                                        Dictionary<string, Dictionary<string, string>> OUTotals)>();
-
-
-            static async Task<string?> ReadTeamsAsync(ILocator row)
-            {
-                try
-                {
-                    var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
-                    var teams = new List<string>();
-                    foreach (var t in bolds)
-                    {
-                        var cleaned = (t ?? "").Replace('\u00A0', ' ').Trim();
-                        if (string.IsNullOrWhiteSpace(cleaned)) continue;
-                        var norm = Regex.Replace(cleaned, @"\\s+", " ");
-                        if (norm.Equals("vs", StringComparison.OrdinalIgnoreCase)) continue;
-                        teams.Add(norm);
-                        if (teams.Count == 2) break;
-                    }
-                    if (teams.Count == 2) return $"{teams[0]} vs {teams[1]}";
-                }
-                catch { }
-                return null;
-            }
-
-            // -------- Phase 1: Base 1-X-2 ----------
-            Console.WriteLine("HK: Phase 1 - extracting 1-X-2...");
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                // scroll into view
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(200);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var baseOdds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                try
-                {
-                    var grid = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var cells = grid.Locator(
-                        "div.gridInterernaQuotazioni .contenitoreSingolaQuota, " +
-                        "div.tabellaQuoteNew .contenitoreSingolaQuota, " +
-                        ".gridInterernaQuotazioni .contenitoreSingolaQuota, " +
-                        ".tabellaQuoteNew .contenitoreSingolaQuota");
-
-                    int cCount = await cells.CountAsync();
-                    for (int j = 0; j < cCount; j++)
-                    {
-                        var cell = cells.Nth(j);
-                        try
-                        {
-                            string label = (await cell.Locator(".titoloQuotazione").InnerTextAsync()).Trim().ToUpperInvariant();
-                            string value = (await cell.Locator(".tipoQuotazione_1").InnerTextAsync()).Trim();
-
-                            // Ice hockey: keep 1 / X / 2
-                            if (label is "1" or "X" or "2")
-                                if (!baseOdds.ContainsKey(label)) baseOdds[label] = value;
-                        }
-                        catch { }
-                    }
-                }
-                catch { }
-
-                matchesList.Add((teams!, baseOdds,
-                    new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)));
-            }
-
-            // -------- Phase 2: Under/Over ----------
-            Console.WriteLine("HK: Phase 2 - clicking Under/Over header and extracting...");
-            await DebugLogOuMacrosAsync(page);         // ← log what's present
-
-            // prefer your provided data-id a-606; fallback to text labels
-            // NEW — forces the real Under/Over selection
-            var okOU = await EnsureOUMacroStrictAsync(page);
-            Console.WriteLine($"HK: EnsureOUMacroStrictAsync selected = {okOU}");
-            await DebugLogOuMacrosAsync(page);
-            if (!okOU)
-            {
-                Console.WriteLine("HK: WARN — could not select Under/Over; continuing, but O/U may be empty.");
-            }
-            await page.WaitForTimeoutAsync(200);
-
-
-            for (int i = 0; i < matchCount; i++)
-            {
-                var row = matchContainers.Nth(i);
-
-                // scroll into view
-                try
-                {
-                    await page.EvaluateAsync(@"(index) => {
-                const c = document.querySelector('#primo-blocco-sport');
-                const items = c?.querySelectorAll('.tabellaQuoteSquadre');
-                if (items && items[index]) items[index].scrollIntoView({behavior:'instant', block:'center'});
-            }", i);
-                    await page.WaitForTimeoutAsync(200);
-                }
-                catch { }
-
-                var teams = await ReadTeamsAsync(row);
-                if (string.IsNullOrWhiteSpace(teams)) continue;
-
-                var idx = matchesList.FindIndex(m => m.Teams == teams);
-                if (idx < 0) continue;
-
-                var entry = matchesList[idx];
-                var ouMap = entry.OUTotals;
-
-                // Inline O/U first
-                try
-                {
-                    var inline = await ExtractInlineOUTotalsAsync(
-                        row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First
-                    );
-                    if (inline is { } got)
-                    {
-                        var norm = NormalizeOUTotalLine(got.line);
-                        if (!string.IsNullOrWhiteSpace(norm))
-                        {
-                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                            if (!string.IsNullOrWhiteSpace(got.under)) sides["UNDER"] = got.under.Trim();
-                            if (!string.IsNullOrWhiteSpace(got.over)) sides["OVER"] = got.over.Trim();
-                            if (sides.Count > 0) ouMap[norm] = sides;
-                        }
-                    }
-                }
-                catch { }
-
-                // Dropdown near the row, grab all totals
-                try
-                {
-                    var r = row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var btn = r.Locator(".gridInterernaQuotazioni button.dropdown-toggle:not(.dropdown-toggle-no-arrow)").First;
-
-                    if (await btn.IsVisibleAsync(new() { Timeout = 350 }))
-                    {
-                        await btn.ScrollIntoViewIfNeededAsync();
-                        await btn.ClickAsync(new() { Timeout = 1500 });
-                        try
-                        {
-                            await page.WaitForSelectorAsync(".dropdown-menu.show",
-                                new() { State = WaitForSelectorState.Visible, Timeout = 900 });
-                        }
-                        catch { }
-
-                        var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
-                        foreach (var (raw, under, over) in tuples)
-                        {
-                            var line = NormalizeOUTotalLine(raw);
-                            if (string.IsNullOrWhiteSpace(line)) continue;
-                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                            if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                            if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                            if (sides.Count > 0) ouMap[line] = sides;
-                        }
-
-                        // close the menu
-                        try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { }
-                    }
-                }
-                catch { }
-
-                matchesList[idx] = (entry.Teams, entry.BaseOdds, ouMap);
-            }
-
-            // -------- Build + POST + export (Eurobet shape) ----------
-            Console.WriteLine("HK: Building payloads...");
-            var eurobetShape = new List<Dictionary<string, object>>();
-            foreach (var m in matchesList)
-            {
-                var payload = BuildClientPayload(
-                    teams: m.Teams,
-                    sportLabel: "icehockey",
-                    isSoccer: false,
-                    baseOdds: m.BaseOdds,
-                    ouTotals: m.OUTotals,
-                    oneTwoHandicapLines: new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
-                );
-                eurobetShape.Add(payload);
-            }
-
-            int posted = 0, failed = 0;
-            foreach (var payload in eurobetShape)
-            {
-                string teams = payload.TryGetValue("Teams", out var tObj) ? Convert.ToString(tObj) ?? "?" : "?";
-                var (ok, respBody) = await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
-                if (ok) posted++; else failed++;
-                Console.WriteLine($"{(ok ? "✅" : "❌")} [Domusbet HK] {teams} → {respBody}");
-                await Task.Delay(250);
-            }
-            Console.WriteLine($"POST summary [Domusbet HK]: {posted} ok, {failed} failed.");
-
-            var jsonOutput = JsonSerializer.Serialize(
-                eurobetShape,
-                new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                });
-
-            await File.WriteAllTextAsync(fileName, jsonOutput, Encoding.UTF8);
-            Console.WriteLine($"\n✅ HK Eurobet-identical JSON exported to {fileName}");
-        }
-
 
         // Robust: click a macro button by preferred data-ids or fallback texts.
         // Picks the closest visible macro to #primo-blocco-sport, retries with JS/mouse, and verifies selection.
@@ -3091,8 +1765,11 @@ return result;
 
 
 
-        private static async Task ExtractOddsAsync(IPage page, string fileName)
+        private static async Task<List<MatchData>> ExtractOddsAsync(IPage page)
+
         {
+            int validMatchCount = 0;
+
             Console.WriteLine("Extracting odds...");
 
             var matchesList = new List<MatchData>();
@@ -3100,9 +1777,7 @@ return result;
             int matchCount = await matchContainers.CountAsync();
             Console.WriteLine("Fixtures loading...");
 
-            int validMatchCount = 0;
 
-            const int DROPDOWN_WAIT_MS = 350;
 
             for (int i = 0; i < matchCount; i++)
             {
@@ -3175,111 +1850,8 @@ return result;
                 // SPORT DETECTION
                 // NOTE: revert to Domus-style odds dictionary (default comparer)
                 var odds = new Dictionary<string, string>();
-                bool isAmericanFootball = fileName.Contains("Football Americano", StringComparison.OrdinalIgnoreCase)
-                                     || fileName.Contains("American Football", StringComparison.OrdinalIgnoreCase)
-                                     || fileName.Contains("NFL", StringComparison.OrdinalIgnoreCase);
 
 
-                bool isSoccer = (
-                    fileName.Contains("Calcio", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Soccer", StringComparison.OrdinalIgnoreCase)
-                ) && !isAmericanFootball;
-
-
-                bool isBasket = fileName.Contains("Pallacanestro", StringComparison.OrdinalIgnoreCase)
-                             || fileName.Contains("Basket", StringComparison.OrdinalIgnoreCase);
-
-                bool isTennis = fileName.Contains("Tennis", StringComparison.OrdinalIgnoreCase);
-
-                // ADD these flags next to isSoccer / isBasket / isTennis:
-                bool isRugby = fileName.Contains("Rugby", StringComparison.OrdinalIgnoreCase);
-
-
-                bool isBaseball = fileName.Contains("Baseball", StringComparison.OrdinalIgnoreCase);
-
-                bool isIceHockey = fileName.Contains("Hockey su ghiaccio", StringComparison.OrdinalIgnoreCase)
-                                || fileName.Contains("Ice Hockey", StringComparison.OrdinalIgnoreCase)
-                                || fileName.Contains("Ice-Hockey", StringComparison.OrdinalIgnoreCase)
-                                || fileName.Contains("Hockey", StringComparison.OrdinalIgnoreCase);
-
-                // ===== ADD THIS EARLY INSIDE ExtractOddsAsync(...) AFTER sport flags are computed =====
-                if (fileName.Contains("Football Americano", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("American Football", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("NFL", StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine("→ American Football detected: running three-phase (1-X-2 → U/O → Handicap) extractor...");
-                    await ExtractAmericanFootballThreePhaseAsync(page, fileName);
-                    return; // do not run the generic per-row loop for AF
-                }
-
-                // [ADD START — Baseball 3-phase trigger]
-                if (fileName.Contains("Baseball", StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine("→ Baseball detected: running three-phase (1-X-2 → U/O → Handicap) extractor...");
-                    await ExtractBaseballThreePhaseAsync(page, fileName);
-                    return; // do not run the generic per-row loop for Baseball
-                }
-                // [ADD END — Baseball 3-phase trigger]
-
-                // [ADD — Ice Hockey 2-phase trigger]
-                // [REPLACE the 2-phase hockey trigger with this 3-step flow]
-                if (fileName.Contains("Hockey su ghiaccio", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Ice Hockey", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Ice-Hockey", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Hockey", StringComparison.OrdinalIgnoreCase))
-                {
-                    Console.WriteLine("→ Ice Hockey: 1-X-2 → Under/Over → T/T Handicap …");
-                    await ExtractIceHockeyThreeStepAsync(page, fileName);
-                    return; // don't run the generic per-row loop
-                }
-
-
-
-
-
-                // === RUGBY: make sure handicap grid is visible before reading odds in this row ===
-
-
-
-
-                // FAST SKIP GUARD
-                bool likelyHasGrid = false;
-                bool hasDropdowns = false;
-                try
-                {
-                    var row = match.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-
-                    var probeCount = await row.Locator(
-                        "div.gridInterernaQuotazioni .contenitoreSingolaQuota .tipoQuotazione_1, " +
-                        "div.tabellaQuoteNew .contenitoreSingolaQuota .tipoQuotazione_1, " +
-                        ".gridInterernaQuotazioni .contenitoreSingolaQuota .tipoQuotazione_1, " +
-                        ".tabellaQuoteNew .contenitoreSingolaQuota .tipoQuotazione_1"
-                    ).CountAsync();
-
-                    likelyHasGrid = probeCount > 0;
-                    hasDropdowns = await row.Locator("button.dropdown-toggle").CountAsync() > 0;
-                }
-                catch { }
-
-                if (!likelyHasGrid && !hasDropdowns)
-                {
-                    Console.WriteLine("No visible odds grid and no dropdowns; skipping fast.");
-                    // still add to list (original Domus structure)
-                    matchesList.Add(new MatchData
-                    {
-                        Teams = teamNames,
-                        Odds = new Dictionary<string, string>(),
-                        TTPlusHandicap = null,
-                        OUTotals = null
-                    });
-                    continue;
-                }
-                // For Rugby, ensure the grid is on 1-X-2 BEFORE reading base odds
-                if (isRugby)
-                {
-                    await EnsureRugbyOneXTwoViewAsync(page);
-                    await page.WaitForTimeoutAsync(150);
-                }
 
                 // BASE GRID ODDS (Marathon logic, but flattened to Domus Odds)
                 try
@@ -3305,453 +1877,27 @@ return result;
                                 string value = (await cell.Locator(".tipoQuotazione_1").InnerTextAsync()).Trim();
                                 if (string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(value)) continue;
 
-                                if (isSoccer || isRugby)
-                                {
-                                    // Soccer & Rugby: keep 1 / X / 2 plus any other grid markets present
-                                    odds[label] = value;
-                                }
-                                // [REPLACE START — base-odds filter to allow X for Ice Hockey]
-                                else if (isAmericanFootball || isBaseball || isBasket || isTennis)
-                                {
-                                    // Keep match-winner only (1/2)
-                                    if (label.Equals("1", StringComparison.OrdinalIgnoreCase) ||
-                                        label.Equals("2", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        if (!odds.ContainsKey(label)) odds[label] = value;
-                                    }
-                                }
-                                else if (isIceHockey)
-                                {
-                                    // Ice Hockey: keep 1 / X / 2
-                                    if (label.Equals("1", StringComparison.OrdinalIgnoreCase) ||
-                                        label.Equals("X", StringComparison.OrdinalIgnoreCase) ||
-                                        label.Equals("2", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        if (!odds.ContainsKey(label)) odds[label] = value;
-                                    }
-                                }
-                                // [REPLACE END — base-odds filter to allow X for Ice Hockey]
+                                odds[label] = value;
 
-                                else
-                                {
-                                    // default fallback (safe)
-                                    if (label.Equals("1", StringComparison.OrdinalIgnoreCase) ||
-                                        label.Equals("2", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        if (!odds.ContainsKey(label)) odds[label] = value;
-                                    }
-                                }
 
                             }
                             catch { }
                         }
                     }
 
-                    // Fallback probe via DOM evaluate if grid existed but loop found nothing
-                    if (odds.Count == 0 && likelyHasGrid)
+
+                    matchesList.Add(new MatchData
                     {
-                        try
-                        {
-                            string json = await rowForOdds.EvaluateAsync<string>(@"(root) => {
-                        const T = s => (s||'').toString().trim();
-                        const out = {};
-                        const sel = [
-                          'div.gridInterernaQuotazioni .contenitoreSingolaQuota',
-                          'div.tabellaQuoteNew .contenitoreSingolaQuota',
-                          '.gridInterernaQuotazioni .contenitoreSingolaQuota',
-                          '.tabellaQuoteNew .contenitoreSingolaQuota'
-                        ];
-                        const nodes = [];
-                        sel.forEach(s => nodes.push(...root.querySelectorAll(s)));
-                        for (const n of nodes) {
-                          const k = T(n.querySelector('.titoloQuotazione')?.textContent);
-                          const v = T(n.querySelector('.tipoQuotazione_1')?.textContent);
-                          if (k && v) out[k] = v;
-                        }
-                        return JSON.stringify(out);
-                    }");
+                        Teams = teamNames,
+                        Odds = new Dictionary<string, string>(odds),
+                        TTPlusHandicap = new Dictionary<string, Dictionary<string, string>>(),
+                        OUTotals = new Dictionary<string, Dictionary<string, string>>()
+                    });
 
-                            using var doc = JsonDocument.Parse(json);
-                            foreach (var kv in doc.RootElement.EnumerateObject())
-                            {
-                                var k = kv.Name;
-                                var v = kv.Value.GetString() ?? "";
-                                if (string.IsNullOrWhiteSpace(k) || string.IsNullOrWhiteSpace(v)) continue;
-
-                                if (isSoccer || isRugby)
-                                {
-                                    odds[k] = v;
-                                }
-                                else if (isAmericanFootball || isBaseball || isIceHockey || isBasket || isTennis)
-                                {
-                                    if (k.Equals("1", StringComparison.OrdinalIgnoreCase) || k.Equals("2", StringComparison.OrdinalIgnoreCase))
-                                        if (!odds.ContainsKey(k)) odds[k] = v;
-                                }
-
-                            }
-                        }
-                        catch { }
-                    }
-
-                    // Soccer alias normalization
-                    if (isSoccer)
-                    {
-                        if (odds.TryGetValue("GOL", out var g) && !odds.ContainsKey("GOAL")) odds["GOAL"] = g;
-                        if (odds.TryGetValue("NOGOL", out var ng) && !odds.ContainsKey("NOGOAL")) odds["NOGOAL"] = ng;
-                    }
-                    // Rugby alias normalization: ensure DRAW is stored under canonical "X"
-                    if (isRugby && odds.Count > 0)
-                    {
-                        // find a key that effectively means "draw"
-                        string? drawKey = odds.Keys.FirstOrDefault(k =>
-                            k.Equals("X", StringComparison.OrdinalIgnoreCase) ||
-                            System.Text.RegularExpressions.Regex.IsMatch(k, @"^\s*X(\b|[^A-Za-z0-9_])", RegexOptions.IgnoreCase) ||
-                            k.Equals("PAREGGIO", StringComparison.OrdinalIgnoreCase) ||
-                            k.Contains("PAREGGIO", StringComparison.OrdinalIgnoreCase) ||
-                            k.Equals("DRAW", StringComparison.OrdinalIgnoreCase) ||
-                            k.Contains("DRAW", StringComparison.OrdinalIgnoreCase) ||
-                            k.Equals("PARI", StringComparison.OrdinalIgnoreCase) ||       // occasional vendor variant
-                            k.Contains("PARI", StringComparison.OrdinalIgnoreCase)
-                        );
-
-                        if (drawKey != null)
-                        {
-                            // write under canonical "X" so BuildClientPayload can pick it up
-                            if (!odds.ContainsKey("X"))
-                                odds["X"] = odds[drawKey];
-                        }
-                    }
-
-                    // Ensure a fuller soccer set if we missed a few labels
-                    if (isSoccer && odds.Count > 0)
-                    {
-                        string[] wanted = { "1", "X", "2", "1X", "12", "X2", "UNDER", "OVER", "GOAL", "NOGOAL", "GOL", "NOGOL" };
-                        var need = wanted.Where(k => !odds.ContainsKey(k)).ToArray();
-                        if (need.Length > 0)
-                        {
-                            try
-                            {
-                                string json = await rowForOdds.EvaluateAsync<string>(@"(root, wanted) => {
-                            const WANT = new Set((wanted||[]).map(s => (s||'').toString().trim().toUpperCase()));
-                            const out = {};
-                            const nodes = root.querySelectorAll('div.tabellaQuoteNew .contenitoreSingolaQuota, div.gridInterernaQuotazioni .contenitoreSingolaQuota');
-                            for (const n of nodes) {
-                                const k = (n.querySelector('.titoloQuotazione')?.textContent || '').trim().toUpperCase();
-                                const v = (n.querySelector('.tipoQuotazione_1')?.textContent || '').trim();
-                                if (!k || !v) continue;
-                                if (WANT.has(k)) out[k] = v;
-                            }
-                            return JSON.stringify(out);
-                        }", need);
-
-                                using var ensure = JsonDocument.Parse(json);
-                                foreach (var kv in ensure.RootElement.EnumerateObject())
-                                {
-                                    var k = kv.Name;
-                                    var v = kv.Value.GetString() ?? "";
-                                    if (!string.IsNullOrWhiteSpace(v) && !odds.ContainsKey(k))
-                                        odds[k] = v;
-                                }
-
-                                if (odds.TryGetValue("GOL", out var g2) && !odds.ContainsKey("GOAL")) odds["GOAL"] = g2;
-                                if (odds.TryGetValue("NOGOL", out var ng2) && !odds.ContainsKey("NOGOAL")) odds["NOGOAL"] = ng2;
-                            }
-                            catch { }
-                        }
-                    }
                 }
                 catch { }
-
-                var hcp = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-                var ou = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-
-                // OLD SCRAPER BEHAVIOR — keep flags separate and run the same block for Tennis and Basketball
-                bool doTennisExtractions = isTennis;
-                bool doBasketExtractions = isBasket;
-
-
-
-                if (doTennisExtractions || doBasketExtractions)
-                {
-                    var row = match.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-                    var buttons = row.Locator("button.dropdown-toggle");
-                    int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-
-                    static async Task CloseMenuAsync(ILocator btn)
-                    { try { await btn.ClickAsync(new() { Force = true, Timeout = 300 }); } catch { } }
-
-                    if (btnCount >= 1)
-                    {
-                        var btnOU = buttons.Nth(0);
-                        try
-                        {
-                            if (await btnOU.IsEnabledAsync(new() { Timeout = 250 }))
-                            {
-                                await btnOU.ScrollIntoViewIfNeededAsync();
-                                await btnOU.ClickAsync(new() { Timeout = 500 });
-                                try { await page.WaitForSelectorAsync(".dropdown-menu.show .lista-quote", new() { State = WaitForSelectorState.Visible, Timeout = DROPDOWN_WAIT_MS }); } catch { }
-                                await page.WaitForTimeoutAsync(80);
-
-                                var ouTuples = await ParseNearestOUTotalMenuAsync(page, btnOU);
-                                if (ouTuples != null && ouTuples.Count > 0)
-                                {
-                                    foreach (var (raw, under, over) in ouTuples)
-                                    {
-                                        var line = NormalizeOUTotalLine(raw);
-                                        if (string.IsNullOrWhiteSpace(line)) continue;
-                                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                        if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                                        if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                                        if (sides.Count > 0) ou[line] = sides;
-                                    }
-                                }
-                                else
-                                {
-                                    var ttTuples = await ParseNearestTTMenuAsync(page, btnOU);
-                                    if (ttTuples != null && ttTuples.Count > 0)
-                                    {
-                                        foreach (var (raw, one, two) in ttTuples)
-                                        {
-                                            var line = NormalizeHcpLine(raw);
-                                            if (string.IsNullOrWhiteSpace(line)) continue;
-                                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                            if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                                            if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                                            if (sides.Count > 0) hcp[line] = sides;
-                                        }
-                                    }
-                                }
-                                await CloseMenuAsync(btnOU);
-                            }
-                        }
-                        catch { }
-                    }
-
-                    if (btnCount >= 2)
-                    {
-                        var btnTT = buttons.Nth(1);
-                        try
-                        {
-                            if (await btnTT.IsEnabledAsync(new() { Timeout = 250 }))
-                            {
-                                await btnTT.ScrollIntoViewIfNeededAsync();
-                                await btnTT.ClickAsync(new() { Timeout = 500 });
-                                try { await page.WaitForSelectorAsync(".dropdown-menu.show .lista-quote.colonne-3, .dropdown-menu.show .lista-quote", new() { State = WaitForSelectorState.Visible, Timeout = DROPDOWN_WAIT_MS }); } catch { }
-                                await page.WaitForTimeoutAsync(80);
-
-                                var ttTuples = await ParseNearestTTMenuAsync(page, btnTT);
-                                if (ttTuples != null && ttTuples.Count > 0)
-                                {
-                                    foreach (var (raw, one, two) in ttTuples)
-                                    {
-                                        var line = NormalizeHcpLine(raw);
-                                        if (string.IsNullOrWhiteSpace(line)) continue;
-                                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                        if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                                        if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                                        if (sides.Count > 0) hcp[line] = sides;
-                                    }
-                                }
-                                else
-                                {
-                                    var ouTuples = await ParseNearestOUTotalMenuAsync(page, btnTT);
-                                    if (ouTuples != null && ouTuples.Count > 0)
-                                    {
-                                        foreach (var (raw, under, over) in ouTuples)
-                                        {
-                                            var line = NormalizeOUTotalLine(raw);
-                                            if (string.IsNullOrWhiteSpace(line)) continue;
-                                            var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                                            if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                                            if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                                            if (sides.Count > 0) ou[line] = sides;
-                                        }
-                                    }
-                                }
-                                await CloseMenuAsync(btnTT);
-                            }
-                        }
-                        catch { }
-                    }
-                }
-
-                // === NEW: sport-specific enrichments (dropdown / inline) ===
-                // === NEW: sport-specific enrichments (dropdown / inline) ===
-                try
-                {
-                    if (isRugby)
-                    {
-                        // Re-ensure macro is active in case the page scrolled and re-rendered
-                        await EnsureRugbyHandicapViewAsync(page);
-
-                        // 1) Handicap: collect inline + dropdown lines near this row
-                        await EnrichRugbyHandicapInRowAsync(page, match, hcp);
-
-                        // 2) O/U: keep your existing Rugby totals extraction
-                        await EnrichRugbyOUAsync(page, match, ou);
-                    }
-                    else if (isAmericanFootball)
-                    {
-                        // Handicap first (gives you many lines), then O/U lines
-                        await EnrichAmericanFootballHandicapInRowAsync(page, match, hcp);
-                        await EnrichAmericanFootballOUInRowAsync(page, match, ou);
-                    }
-                    else if (isBaseball)
-                    {
-                        await EnrichBaseballHandicapInRowAsync(page, match, hcp);
-                    }
-                    else if (isIceHockey)
-                    {
-                        await EnrichIceHockeyOUInRowAsync(page, match, ou);
-                        await EnrichIceHockeyHandicapInRowAsync(page, match, hcp);
-                    }
-                    else if (isBasket)
-                    {
-                        // ✅ ensure O/U lines are captured for basketball too
-                        await EnrichBasketballOUInRowAsync(page, match, ou);
-                        await EnrichBasketballHandicapInRowAsync(page, match, hcp);
-                    }
-                    else if (isSoccer)
-                    {
-                        // Collect inline-selected O/U and any dropdown O/U lines for soccer
-                        await EnrichSoccerOUAsync(page, match, ou);
-                    }
-
-
-                }
-                catch { /* non-fatal: keep going */ }
-
-
-
-
-
-                // LOG
-                string baseOdds = odds.Count > 0 ? string.Join(" | ", odds.Select(o => $"{o.Key}: {o.Value}")) : "No odds available";
-                string hcpSummary = BuildHcpSummary(hcp);
-                string ouSummary = BuildOUSummary(ou);
-
-                Console.WriteLine($"Match: {teamNames}");
-                Console.WriteLine(
-                    "Odds: " + baseOdds +
-                    (string.IsNullOrWhiteSpace(ouSummary) ? "" : $" | O/U: {ouSummary}") +
-                    (string.IsNullOrWhiteSpace(hcpSummary) ? " | T/T + Handicap: -" : $" | T/T + Handicap: {hcpSummary}")
-                );
-
-                // SNAPSHOT before storing (avoid later mutations)
-                var oddsSnap = new Dictionary<string, string>(odds);
-
-                var hcpSnap = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-                foreach (var kv in hcp)
-                    hcpSnap[kv.Key] = new Dictionary<string, string>(kv.Value, StringComparer.OrdinalIgnoreCase);
-
-                var ouSnap = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
-                foreach (var kv in ou)
-                    ouSnap[kv.Key] = new Dictionary<string, string>(kv.Value, StringComparer.OrdinalIgnoreCase);
-
-                matchesList.Add(new MatchData
-                {
-                    Teams = teamNames,
-                    Odds = oddsSnap,
-                    TTPlusHandicap = hcpSnap,   // kept for logs/debug; NOT emitted in JSON (see projection below)
-                    OUTotals = ouSnap           // kept for logs/debug; NOT emitted in JSON (see projection below)
-                });
             }
-
-            Console.WriteLine($"\n Fixtures loaded: {validMatchCount} matches found.");
-
-            // === Eurobet-identical master JSON ===
-            // === Eurobet-identical master JSON ===
-            var eurobetShape = new List<Dictionary<string, object>>();
-
-            foreach (var m in matchesList)
-            {
-                bool isAmericanFootball =
-                    fileName.Contains("Football Americano", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("American Football", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("NFL", StringComparison.OrdinalIgnoreCase);
-
-                bool isSoccer =
-                    !isAmericanFootball && (fileName.Contains("Calcio", StringComparison.OrdinalIgnoreCase) ||
-                                            fileName.Contains("Soccer", StringComparison.OrdinalIgnoreCase));
-
-                bool isBasket =
-                    fileName.Contains("Pallacanestro", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Basket", StringComparison.OrdinalIgnoreCase);
-
-                bool isTennis = fileName.Contains("Tennis", StringComparison.OrdinalIgnoreCase);
-                bool isRugby = fileName.Contains("Rugby", StringComparison.OrdinalIgnoreCase);
-                bool isBaseball = fileName.Contains("Baseball", StringComparison.OrdinalIgnoreCase);
-                bool isIceHockey =
-                    fileName.Contains("Hockey su ghiaccio", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Ice Hockey", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Ice-Hockey", StringComparison.OrdinalIgnoreCase) ||
-                    fileName.Contains("Hockey", StringComparison.OrdinalIgnoreCase);
-
-                string sportLabel =
-                    isAmericanFootball ? "americanfootball" :
-                    isSoccer ? "soccer" :
-                    isBasket ? "basket" :
-                    isTennis ? "tennis" :
-                    isRugby ? "rugby" :
-                    isBaseball ? "baseball" :
-                    isIceHockey ? "icehockey" : "other";
-
-                var payloadObj = BuildClientPayload(
-                  teams: m.Teams,
-                  sportLabel: sportLabel,
-                  isSoccer: isSoccer,
-                  //isRugby: isRugby, // NEW
-                  baseOdds: m.Odds ?? new Dictionary<string, string>(),
-                  ouTotals: m.OUTotals ?? new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase),
-                  oneTwoHandicapLines: m.TTPlusHandicap ?? new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
-              );
-
-
-                eurobetShape.Add(payloadObj);
-            }
-
-
-
-            // === POST to DB (Eurobet-shaped payloads) ===
-        // === POST to DB (Eurobet-shaped payloads) ===
-int posted = 0, failed = 0;
-foreach (var payload in eurobetShape)
-{
-    // 🔒 Belt & suspenders: if this is Rugby, stamp the same ISO UTC used by Basketball
-    if (payload.TryGetValue("sport", out var sportObj) &&
-        string.Equals(Convert.ToString(sportObj), "rugby", StringComparison.OrdinalIgnoreCase))
-    {
-        payload["scraped_at_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
-    }
-
-    // (Optional but handy) If key is still somehow missing, add it unconditionally
-    if (!payload.ContainsKey("scraped_at_utc"))
-    {
-        payload["scraped_at_utc"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'");
-    }
-
-    string teams = payload.TryGetValue("Teams", out var tObj) ? Convert.ToString(tObj) ?? "?" : "?";
-    var (ok, respBody) = await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
-    if (ok) posted++; else failed++;
-    Console.WriteLine($"{(ok ? "✅" : "❌")} [Domusbet] {teams} → {respBody}");
-    await Task.Delay(250); // be nice to the endpoint
-}
-
-            Console.WriteLine($"POST summary [Domusbet]: {posted} ok, {failed} failed.");
-
-            // keep your JSON export
-            var jsonOutput = JsonSerializer.Serialize(
-                eurobetShape,
-                new JsonSerializerOptions
-                {
-                    WriteIndented = true,
-                    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-                });
-
-            await File.WriteAllTextAsync(fileName, jsonOutput, Encoding.UTF8);
-            Console.WriteLine($"\n✅ Eurobet-identical JSON exported to {fileName}");
-
+            return matchesList;
 
         }
 
@@ -4010,97 +2156,6 @@ foreach (var payload in eurobetShape)
             }
         }
 
-        // --- Basketball: Handicap (1/2) for current row ---
-        // ===== REPLACE ENTIRE METHOD: EnrichBasketballHandicapInRowAsync(...) =====
-        private static async Task EnrichBasketballHandicapInRowAsync(IPage page, ILocator matchRow, Dictionary<string, Dictionary<string, string>> hcp)
-        {
-            await EnsureMacroByAnyTextAsync(page, "Handicap", "T/T Handicap", "Spread");
-
-            var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-
-            var inline = await ExtractInlineHcpNoDropdownAsync(row);
-            if (inline is { } h)
-            {
-                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (!string.IsNullOrWhiteSpace(h.one)) sides["1"] = h.one;
-                if (!string.IsNullOrWhiteSpace(h.two)) sides["2"] = h.two;
-                if (sides.Count > 0) hcp[h.line] = sides;
-            }
-
-            var buttons = row.Locator("button.dropdown-toggle");
-            int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-            for (int b = 0; b < btnCount; b++)
-            {
-                var btn = buttons.Nth(b);
-                try
-                {
-                    if (!await btn.IsVisibleAsync(new() { Timeout = 400 })) continue;
-
-                    await btn.ClickAsync(new() { Timeout = 1200 });
-                    try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-
-                    var tuples = await ParseNearestTTMenuAsync(page, btn); // (raw, 1, 2)
-                    if (tuples.Count == 0) continue;
-
-                    foreach (var (raw, one, two) in tuples)
-                    {
-                        var line = NormalizeHcpLine(raw);
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                        if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                        if (sides.Count > 0) hcp[line] = sides;
-                    }
-                    break; // one dropdown per row is enough
-                }
-                catch { }
-                finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-            }
-        }
-
-        // --- Basketball: O/U for current row ---
-        // ===== REPLACE ENTIRE METHOD: EnrichBasketballOUInRowAsync(...) =====
-        private static async Task EnrichBasketballOUInRowAsync(IPage page, ILocator matchRow, Dictionary<string, Dictionary<string, string>> ou)
-        {
-            await EnsureMacroByAnyTextAsync(page, "Under/Over", "U/O", "Totale Punti");
-
-            var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-
-            var inline = await ExtractInlineOUTotalsAsync(row);
-            if (inline is { } got)
-            {
-                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (!string.IsNullOrWhiteSpace(got.under)) sides["UNDER"] = got.under;
-                if (!string.IsNullOrWhiteSpace(got.over)) sides["OVER"] = got.over;
-                if (sides.Count > 0) ou[NormalizeOUTotalLine(got.line)] = sides;
-            }
-
-            var ouBtn = row.Locator("button.dropdown-toggle:has(span.uo-selezionato)");
-            if (!await ouBtn.IsVisibleAsync(new() { Timeout = 400 }))
-                ouBtn = row.Locator("button.dropdown-toggle").First;
-
-            try
-            {
-                if (await ouBtn.IsVisibleAsync(new() { Timeout = 400 }))
-                {
-                    await ouBtn.ClickAsync(new() { Timeout = 1200 });
-                    try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-                    var tuples = await ParseNearestOUTotalMenuAsync(page, ouBtn);
-                    foreach (var (raw, under, over) in tuples)
-                    {
-                        var line = NormalizeOUTotalLine(raw);
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                        if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                        if (sides.Count > 0) ou[line] = sides;
-                    }
-                }
-            }
-            catch { }
-            finally { try { await ouBtn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-        }
-
         // --- Baseball: Handicap (1/2) for current row ---
         private static async Task EnrichBaseballHandicapInRowAsync(IPage page, ILocator matchRow, Dictionary<string, Dictionary<string, string>> hcp)
         {
@@ -4317,79 +2372,8 @@ foreach (var payload in eurobetShape)
 
 
         // Extract inline selected O/U line and its UNDER/OVER odds from the visible row
-        private static async Task<(string line, string under, string over)?> ExtractInlineOUTotalsAsync(ILocator rowContainer)
-        {
-            try
-            {
-                var lineSpan = rowContainer.Locator(".gridInterernaQuotazioni span.uo-selezionato");
-                if (!await lineSpan.IsVisibleAsync(new() { Timeout = 400 })) return null;
-
-                var rawLine = (await lineSpan.InnerTextAsync())?.Trim() ?? "";
-                var line = NormalizeOUTotalLine(rawLine);
-                if (string.IsNullOrWhiteSpace(line)) return null;
-
-                var cells = rowContainer.Locator(".gridInterernaQuotazioni .contenitoreSingolaQuota");
-                int count = 0; try { count = await cells.CountAsync(); } catch { }
-                if (count == 0) return null;
-
-                string u = "", o = "";
-                for (int i = 0; i < count; i++)
-                {
-                    try
-                    {
-                        var cell = cells.Nth(i);
-                        var lab = ((await cell.Locator(".titoloQuotazione").InnerTextAsync()) ?? "").Trim().ToUpperInvariant();
-                        var val = ((await cell.Locator(".tipoQuotazione_1").InnerTextAsync()) ?? "").Trim();
-                        if (lab == "UNDER" && string.IsNullOrEmpty(u)) u = val;
-                        else if (lab == "OVER" && string.IsNullOrEmpty(o)) o = val;
-                    }
-                    catch { }
-                }
-
-                if (string.IsNullOrWhiteSpace(u) && string.IsNullOrWhiteSpace(o)) return null;
-                return (line, u, o);
-            }
-            catch { return null; }
-        }
 
         // Extract inline selected Handicap (no dropdown arrow) for current row
-        private static async Task<(string line, string one, string two)?> ExtractInlineHcpNoDropdownAsync(ILocator rowContainer)
-        {
-            try
-            {
-                var btnNoArrow = rowContainer.Locator(".gridInterernaQuotazioni > button.dropdown-toggle-no-arrow");
-                if (!await btnNoArrow.IsVisibleAsync(new() { Timeout = 400 })) return null;
-
-                var lineSpan = btnNoArrow.Locator("span.uo-selezionato");
-                if (!await lineSpan.IsVisibleAsync(new() { Timeout = 400 })) return null;
-
-                var rawLine = (await lineSpan.InnerTextAsync())?.Trim() ?? "";
-                var line = NormalizeHcpLine(rawLine);
-                if (string.IsNullOrWhiteSpace(line)) return null;
-
-                var cells = rowContainer.Locator(".gridInterernaQuotazioni .contenitoreSingolaQuota");
-                int count = 0; try { count = await cells.CountAsync(); } catch { }
-                if (count == 0) return null;
-
-                string one = "", two = "";
-                for (int i = 0; i < count; i++)
-                {
-                    try
-                    {
-                        var cell = cells.Nth(i);
-                        var lab = ((await cell.Locator(".titoloQuotazione").InnerTextAsync()) ?? "").Trim().ToUpperInvariant();
-                        var val = ((await cell.Locator(".tipoQuotazione_1").InnerTextAsync()) ?? "").Trim();
-                        if (lab == "1" && string.IsNullOrEmpty(one)) one = val;
-                        else if (lab == "2" && string.IsNullOrEmpty(two)) two = val;
-                    }
-                    catch { }
-                }
-
-                if (string.IsNullOrWhiteSpace(one) && string.IsNullOrWhiteSpace(two)) return null;
-                return (line, one, two);
-            }
-            catch { return null; }
-        }
 
         private static async Task HandleRandomPopup(IPage page)
         {
