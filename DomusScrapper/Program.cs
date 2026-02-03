@@ -16,9 +16,9 @@ namespace DomusScrapper
         //   "ice-hockey",
             // "Football Americano",
         //     "baseball",
-            // "Pallacanestro",
+            "Pallacanestro",
         //     "Tennis",
-             "Calcio",
+            //  "Calcio",
 
         };
 

@@ -338,6 +338,17 @@ namespace DomusScrapper
                     if (gioOut.Count > 0)
                         oddsOut["GIOCATORE"] = gioOut;
                 }
+                // 🔍 DEBUG: verify GiocatoreCalcio BEFORE serialization
+if (isSoccer)
+{
+    Console.WriteLine(
+        $"[DEBUG][TRANSFORM] {m.Teams} GiocatoreCalcio = " +
+        (m.GiocatoreCalcio == null
+            ? "NULL"
+            : $"COUNT={m.GiocatoreCalcio.Count}")
+    );
+}
+
                 // ---------------------------------------------------------------------------
                 // -------------------- Soccer GIOCATORE --------------------
                 if (isSoccer && m.GiocatoreCalcio != null && m.GiocatoreCalcio.Count > 0)
@@ -388,6 +399,8 @@ namespace DomusScrapper
                     if (gioOut.Count > 0)
                         oddsOut["GIOCATORE"] = gioOut;
                 }
+if (isBasket)
+    Console.WriteLine($"[DEBUG][BASKET] {m.Teams} OU={m.OUTotals.Count} HCP={m.TTPlusHandicap.Count}");
 
 
                 return new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)

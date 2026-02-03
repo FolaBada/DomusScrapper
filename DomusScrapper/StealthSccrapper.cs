@@ -116,25 +116,25 @@ namespace DomusScrapper
 
                 await HandleRandomPopup(page);
 
-var leagues = await GetLeagueLabelsForSport(page);
+                var leagues = await GetLeagueLabelsForSport(page);
 
-// 🔽 START FROM SERIE A
-if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
-{
-    var idx = leagues.FindIndex(l =>
-        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
-        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
+                // 🔽 START FROM SERIE A
+                if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                {
+                    var idx = leagues.FindIndex(l =>
+                        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
+                        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
 
-    if (idx >= 0)
-    {
-        leagues = leagues.Skip(idx).ToList();
-        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
-    }
-    else
-    {
-        Console.WriteLine("⚠ Serie A not found, processing all leagues");
-    }
-}
+                    if (idx >= 0)
+                    {
+                        leagues = leagues.Skip(idx).ToList();
+                        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
+                    }
+                    else
+                    {
+                        Console.WriteLine("⚠ Serie A not found, processing all leagues");
+                    }
+                }
 
                 foreach (var league in leagues)
                 {
@@ -172,33 +172,19 @@ if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                         await EnrichRugbyOUAsync(page, matches);
                         await EnrichRugbyHandicapAsync(page, matches);
                     }
-        else if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase)
-      || sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
-{
-    Console.WriteLine("[BASKET] Enriching O/U and Handicap");
+                    else if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase)
+                       || sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[BASKET] Extracting O/U + Handicap per row");
 
-    // 1️⃣ UNDER / OVER
-    Console.WriteLine("[BASKET] Switching to Under/Over macro");
-    await EnsureBasketMacroAsync(page, "Under/Over", "U/O", "Totale Punti");
-    await page.WaitForTimeoutAsync(400);
+                        await page.WaitForTimeoutAsync(300);
 
-    foreach (var m in matches)
-    {
-        if (m.Row == null) continue;
-        await ReadBasketOverUnderDropdownAsync(page, m);
-    }
-
-    // 2️⃣ HANDICAP
-    Console.WriteLine("[BASKET] Switching to Handicap macro");
-    await EnsureBasketMacroAsync(page, "Handicap", "T/T Handicap");
-    await page.WaitForTimeoutAsync(400);
-
-    foreach (var m in matches)
-    {
-        if (m.Row == null) continue;
-        await ReadBasketHandicapDropdownAsync(page, m);
-    }
-}
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await ReadBasketOUAndHandicapSequentialAsync(page, m);
+                        }
+                    }
 
 
                     // soccer handled separately (OU + giocatori)
@@ -214,7 +200,21 @@ if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                             var key = CanonTeamsKey(m.Teams);
 
                             if (giocatoriByMatch.TryGetValue(key, out var markets))
+                            {
                                 m.GiocatoreCalcio = markets;
+
+                                Console.WriteLine(
+                                    $"[DEBUG][BULK] {m.Teams} GiocatoreCalcio = COUNT={markets.Count}"
+                                );
+                            }
+                            else
+                            {
+                                Console.WriteLine(
+                                    $"[DEBUG][BULK] {m.Teams} GiocatoreCalcio = NOT FOUND"
+                                );
+                            }
+
+
 
                             // ✅ NEW: O/U 2.5 only (Marathon-style)
                             var rows = page.Locator(".tabellaQuoteSquadre")
@@ -233,205 +233,271 @@ if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
 
                         }
                     }
-// ================= MATCH-MODE PHASE =================
-// ================= MATCH-MODE PHASE =================
-Console.WriteLine("🚪 Starting per-match modal phase");
 
-// Take a snapshot count ONCE
-var teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
-int total = await teamRows.CountAsync();
-
-Console.WriteLine($"🎯 Found {total} matches");
-
-for (int i = 0; i < total; i++)
-{
-    // Re-query every iteration to avoid stale handles
-    teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
-
-    if (i >= await teamRows.CountAsync())
-        break;
-
-    var row = teamRows.Nth(i);
-
-    Console.WriteLine($"➡ Opening match {i + 1}/{total}");
-    await row.ScrollIntoViewIfNeededAsync();
-await page.WaitForTimeoutAsync(300);
-
-// 🚨 LIVE MATCH DETECTION — skip ONLY this fixture
-if (await row.Locator("svg.xs_jersey").CountAsync() > 0)
-{
-    Console.WriteLine($"⏭ Live match detected, skipping match {i + 1}/{total}");
-    continue; // ← IMPORTANT: skips only THIS row
-}
-
-await row.ClickAsync(new() { Force = true });
-
-
-var giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
-
-if (giocatori == null || giocatori.Count == 0)
-{
-    Console.WriteLine("↪ Skipped match without Giocatori");
-    continue;
-}
-
-// find MatchData corresponding to this row
-var matchData = matches.FirstOrDefault(m => m.Row != null && m.Row.Equals(row));
-
-if (matchData == null)
-{
-    Console.WriteLine("⚠ Could not map Giocatori to MatchData");
-}
-else
-{
-    matchData.GiocatoreCalcio = giocatori;
-}
-
-
-
-    // Small settle before next iteration
-    await page.WaitForTimeoutAsync(400);
-}
-
-Console.WriteLine("✅ All matches processed");
-
-
-                    await TransformAndExportAsync(
-                        $"{sport}_{league.Replace(" ", "_")}.json",
-                        matches,
-                        sport,
-                        league
-                    );
-
-
-
-                    // Navigate back for next league
-                    await page.GotoAsync("https://www.domusbet.it/scommesse-sportive", new()
+                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                     {
-                        WaitUntil = WaitUntilState.Load,
-                        Timeout = 60000
-                    });
+                        Console.WriteLine("🚪 Starting per-match modal phase");
 
-                    // Re-handle popups after navigation
-                    await page.EvaluateAsync(@"() => {
+                        // Take a snapshot count ONCE
+                        var teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+                        int total = await teamRows.CountAsync();
+
+                        Console.WriteLine($"🎯 Found {total} matches");
+
+                        for (int i = 0; i < total; i++)
+                        {
+                            // Re-query every iteration to avoid stale handles
+                            teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+
+                            if (i >= await teamRows.CountAsync())
+                                break;
+
+                            var row = teamRows.Nth(i);
+
+                            Console.WriteLine($"➡ Opening match {i + 1}/{total}");
+                            await row.ScrollIntoViewIfNeededAsync();
+                            await page.WaitForTimeoutAsync(300);
+
+                            // 🚨 LIVE MATCH DETECTION — skip ONLY this fixture
+                            if (await row.Locator("svg.xs_jersey").CountAsync() > 0)
+                            {
+                                Console.WriteLine($"⏭ Live match detected, skipping match {i + 1}/{total}");
+                                continue; // ← IMPORTANT: skips only THIS row
+                            }
+
+                            await row.ClickAsync(new() { Force = true });
+
+
+                            var giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+
+                            if (giocatori == null || giocatori.Count == 0)
+                            {
+                                Console.WriteLine("↪ Skipped match without Giocatori");
+                                continue;
+                            }
+
+                            // find MatchData corresponding to this row
+                            // Extract teams from the clicked row
+                            string? teamsKey = null;
+                            try
+                            {
+                                var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
+                                var t = bolds
+                                    .Select(x => x?.Replace('\u00A0', ' ').Trim())
+                                    .Where(x => !string.IsNullOrWhiteSpace(x) && !x.Equals("vs", StringComparison.OrdinalIgnoreCase))
+                                    .Take(2)
+                                    .ToList();
+
+                                if (t.Count == 2)
+                                    teamsKey = $"{t[0]} vs {t[1]}";
+                            }
+                            catch { }
+
+                            if (teamsKey == null)
+                            {
+                                Console.WriteLine("⚠ Could not resolve teams from match row");
+                            }
+                            else
+                            {
+                                var matchData = matches.FirstOrDefault(m =>
+                                CanonTeamsKey(m.Teams) == CanonTeamsKey(teamsKey));
+
+                                if (matchData == null)
+                                {
+                                    Console.WriteLine($"⚠ No MatchData found for {teamsKey}");
+                                }
+                                else
+                                {
+                                    if (giocatori != null && giocatori.Count > 0)
+                                    {
+                                        matchData.GiocatoreCalcio = giocatori;
+                                        Console.WriteLine($"✅ Giocatori attached from MODAL → {teamsKey} (COUNT={giocatori.Count})");
+                                    }
+                                    else
+                                    {
+                                        Console.WriteLine($"↪ Modal Giocatori empty, keeping BULK → {teamsKey}");
+                                    }
+
+                                    Console.WriteLine($"✅ Giocatori attached to {teamsKey}");
+                                }
+                            }
+
+
+
+
+                            // Small settle before next iteration
+                            await page.WaitForTimeoutAsync(400);
+                        }
+
+                        Console.WriteLine("✅ All matches processed");
+                        foreach (var m in matches)
+                        {
+                            if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                            {
+                                Console.WriteLine(
+                                    $"[DEBUG][PRE-TRANSFORM] {m.Teams} GiocatoreCalcio = " +
+                                    (m.GiocatoreCalcio == null ? "NULL" : $"COUNT={m.GiocatoreCalcio.Count}")
+                                );
+                            }
+                        }
+
+
+                        await TransformAndExportAsync(
+                            $"{sport}_{league.Replace(" ", "_")}.json",
+                            matches,
+                            sport,
+                            league
+                        );
+
+
+
+                        // Navigate back for next league
+                        await page.GotoAsync("https://www.domusbet.it/scommesse-sportive", new()
+                        {
+                            WaitUntil = WaitUntilState.Load,
+                            Timeout = 60000
+                        });
+
+                        // Re-handle popups after navigation
+                        await page.EvaluateAsync(@"() => {
                 const popup = document.querySelector('#CybotCookiebotDialog');
                 if (popup) popup.remove();
             }");
 
-                    await HandleCookiebot(page);
-                    await HandleRandomPopup(page);
-                    await ClickSportSection(page, sport);
+                        await HandleCookiebot(page);
+                        await HandleRandomPopup(page);
+                        await ClickSportSection(page, sport);
+                    }
                 }
             }
         }
 
-        private static async Task<bool> EnsureBasketMacroAsync(IPage page, params string[] labels)
-{
-    return await EnsureMacroByAnyTextAsync(
-        page,
-        labels.Length > 0 ? labels : new[] { "Under/Over", "U/O", "Totale Punti", "Handicap" }
-    );
-}
 
-
-        private static async Task ReadBasketOverUnderDropdownAsync(
+    private static async Task ReadBasketOUAndHandicapSequentialAsync(
     IPage page,
     MatchData match
 )
 {
-    // Click O/U dropdown
-var row = match.Row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-var ouBtn = row.Locator("button.dropdown-toggle:has(span.uo-selezionato)").First;
+    var row = match.Row
+        .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
+        .First;
 
-    if (!await ouBtn.IsVisibleAsync())
-        return;
+    var buttons = row.Locator("button.dropdown-toggle");
+    int btnCount = await buttons.CountAsync();
 
-    await ouBtn.ClickAsync(new() { Force = true });
-    await page.WaitForTimeoutAsync(400);
-
-    var dropdown = page.Locator("#uo-box-dropdown").First;
-    await dropdown.WaitForAsync(new() { Timeout = 3000 });
-
-    var rows = dropdown.Locator(".lista-quote.colonne-3");
-    int count = await rows.CountAsync();
-
-    for (int i = 0; i < count; i++)
+    if (btnCount < 2)
     {
-        var roww = rows.Nth(i);
-
-        var lineEl = roww.Locator("a.dropdown-item").First;
-        if (!await lineEl.IsVisibleAsync()) continue;
-
-        string line = (await lineEl.InnerTextAsync()).Trim();
-
-        var underOddEl = roww.Locator("div:has-text('UNDER') p.tipoQuotazione_1").First;
-        var overOddEl  = roww.Locator("div:has-text('OVER')  p.tipoQuotazione_1").First;
-
-        if (!await underOddEl.IsVisibleAsync() || !await overOddEl.IsVisibleAsync())
-            continue;
-
-        string under = (await underOddEl.InnerTextAsync()).Trim();
-        string over  = (await overOddEl.InnerTextAsync()).Trim();
-
-        if (!match.OUTotals.ContainsKey(line))
-            match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase);
-
-        match.OUTotals[line]["UNDER"] = under;
-        match.OUTotals[line]["OVER"]  = over;
+        Console.WriteLine("[BASKET] Dropdown buttons not found");
+        return;
     }
 
-    // close dropdown
-    await page.Keyboard.PressAsync("Escape");
-    await page.WaitForTimeoutAsync(200);
-}
+    // =====================
+    // 1️⃣ UNDER / OVER
+    // =====================
+    var ouBtn = buttons.Nth(0);
 
-private static async Task ReadBasketHandicapDropdownAsync(
-    IPage page,
-    MatchData match
-)
+    try
+    {
+        await ouBtn.ClickAsync(new() { Force = true });
+
+        await page.WaitForSelectorAsync(
+            "#uo-box-dropdown",
+            new() { Timeout = 3000, State = WaitForSelectorState.Attached }
+        );
+
+    var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+
+// 🔥 iterate EACH LINE anchor
+var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
+int lineCount = await lineAnchors.CountAsync();
+
+for (int i = 0; i < lineCount; i++)
 {
-var row = match.Row.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-var hcpBtn = row.Locator("button.dropdown-toggle").First;
+    var lineEl = lineAnchors.Nth(i);
+    if (!await lineEl.IsVisibleAsync()) continue;
 
-    if (!await hcpBtn.IsVisibleAsync())
-        return;
+    string line = (await lineEl.InnerTextAsync()).Trim();
 
-    await hcpBtn.ClickAsync(new() { Force = true });
-    await page.WaitForTimeoutAsync(400);
+    // UNDER = first following quota
+    var underQuote = lineEl
+        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
 
-    var dropdown = page.Locator("#uo-box-dropdown").First;
-    await dropdown.WaitForAsync(new() { Timeout = 3000 });
+    // OVER = second following quota
+    var overQuote = lineEl
+        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
 
-    var rows = dropdown.Locator(".lista-quote.colonne-3");
-    int count = await rows.CountAsync();
+    if (!await underQuote.IsVisibleAsync() || !await overQuote.IsVisibleAsync())
+        continue;
 
-    for (int i = 0; i < count; i++)
+    if (!match.OUTotals.ContainsKey(line))
+        match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase);
+
+    match.OUTotals[line]["UNDER"] = (await underQuote.InnerTextAsync()).Trim();
+    match.OUTotals[line]["OVER"]  = (await overQuote.InnerTextAsync()).Trim();
+}
+ }
+    catch (Exception ex)
     {
-        var roww = rows.Nth(i);
-
-        var lineEl = roww.Locator("a.dropdown-item").First;
-        if (!await lineEl.IsVisibleAsync()) continue;
-
-        string line = (await lineEl.InnerTextAsync()).Trim();
-
-        var oneEl = roww.Locator("div:has-text('1') p.tipoQuotazione_1").First;
-        var twoEl = roww.Locator("div:has-text('2') p.tipoQuotazione_1").First;
-
-        if (!await oneEl.IsVisibleAsync() || !await twoEl.IsVisibleAsync())
-            continue;
-
-        string one = (await oneEl.InnerTextAsync()).Trim();
-        string two = (await twoEl.InnerTextAsync()).Trim();
-
-        if (!match.TTPlusHandicap.ContainsKey(line))
-            match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase);
-
-        match.TTPlusHandicap[line]["1"] = one;
-        match.TTPlusHandicap[line]["2"] = two;
+        Console.WriteLine("[BASKET][OU] dropdown failed: " + ex.Message);
+    }
+    finally
+    {
+        try { await page.Keyboard.PressAsync("Escape"); } catch { }
+        try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+        await page.WaitForTimeoutAsync(150);
     }
 
-    await page.Keyboard.PressAsync("Escape");
-    await page.WaitForTimeoutAsync(200);
+    // =====================
+    // 2️⃣ HANDICAP
+    // =====================
+    var hcpBtn = buttons.Nth(1);
+
+    try
+    {
+        await hcpBtn.ClickAsync(new() { Force = true });
+
+        await page.WaitForSelectorAsync(
+            "#uo-box-dropdown",
+            new() { Timeout = 3000, State = WaitForSelectorState.Attached }
+        );
+var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+
+var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
+int lineCount = await lineAnchors.CountAsync();
+
+for (int i = 0; i < lineCount; i++)
+{
+    var lineEl = lineAnchors.Nth(i);
+    if (!await lineEl.IsVisibleAsync()) continue;
+
+    string line = (await lineEl.InnerTextAsync()).Trim();
+
+    var oneQuote = lineEl
+        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+    var twoQuote = lineEl
+        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+    if (!await oneQuote.IsVisibleAsync() || !await twoQuote.IsVisibleAsync())
+        continue;
+
+    if (!match.TTPlusHandicap.ContainsKey(line))
+        match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase);
+
+    match.TTPlusHandicap[line]["1"] = (await oneQuote.InnerTextAsync()).Trim();
+    match.TTPlusHandicap[line]["2"] = (await twoQuote.InnerTextAsync()).Trim();
+}
+ }
+    catch (Exception ex)
+    {
+        Console.WriteLine("[BASKET][HCP] dropdown failed: " + ex.Message);
+    }
+    finally
+    {
+        try { await page.Keyboard.PressAsync("Escape"); } catch { }
+        try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+        await page.WaitForTimeoutAsync(150);
+    }
 }
 
 
@@ -527,25 +593,25 @@ var hcpBtn = row.Locator("button.dropdown-toggle").First;
 
                 await HandleRandomPopup(page);
 
-var leagues = await GetLeagueLabelsForSport(page);
+                var leagues = await GetLeagueLabelsForSport(page);
 
-// 🔽 START FROM SERIE A
-if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
-{
-    var idx = leagues.FindIndex(l =>
-        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
-        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
+                // 🔽 START FROM SERIE A
+                if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                {
+                    var idx = leagues.FindIndex(l =>
+                        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
+                        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
 
-    if (idx >= 0)
-    {
-        leagues = leagues.Skip(idx).ToList();
-        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
-    }
-    else
-    {
-        Console.WriteLine("⚠ Serie A not found, processing all leagues");
-    }
-}
+                    if (idx >= 0)
+                    {
+                        leagues = leagues.Skip(idx).ToList();
+                        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
+                    }
+                    else
+                    {
+                        Console.WriteLine("⚠ Serie A not found, processing all leagues");
+                    }
+                }
 
                 foreach (var league in leagues)
                 {
@@ -563,6 +629,21 @@ if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                     {
                         await EnsureOUMacroStrictAsync(page);
                     }
+                    // 🏀 BASKETBALL: O/U + HANDICAP (per-row, NO MATCH MODE)
+                    if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase)
+                        || sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[BASKET] Extracting O/U + Handicap per row (RunSinglePageAsync)");
+
+                        await page.WaitForTimeoutAsync(300);
+
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await ReadBasketOUAndHandicapSequentialAsync(page, m);
+                        }
+                    }
+
 
 
                     // ⚽ soccer only
@@ -574,8 +655,15 @@ if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                         {
                             var key = CanonTeamsKey(m.Teams);
 
-                            if (giocatoriByMatch.TryGetValue(key, out var markets))
+                            if (giocatoriByMatch.TryGetValue(key, out var markets) && markets.Count > 0)
+                            {
                                 m.GiocatoreCalcio = markets;
+                                Console.WriteLine($"[DEBUG][BULK][SINGLE] {m.Teams} GiocatoreCalcio = COUNT={markets.Count}");
+                            }
+                            else
+                            {
+                                Console.WriteLine($"[DEBUG][BULK][SINGLE] {m.Teams} GiocatoreCalcio = NOT FOUND");
+                            }
 
                             // ✅ NEW: O/U 2.5 only (Marathon-style)
                             var rows = page.Locator(".tabellaQuoteSquadre")
@@ -595,41 +683,53 @@ if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                         }
                     }
                     // 👆 AFTER base odds + O/U + giocatori
-// ================= MATCH-MODE PHASE =================
-// ================= MATCH-MODE PHASE =================
-Console.WriteLine("🚪 Starting per-match modal phase");
+                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // ================= MATCH-MODE PHASE =================
+                        Console.WriteLine("🚪 Starting per-match modal phase");
 
-// Take a snapshot count ONCE
-var teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
-int total = await teamRows.CountAsync();
+                        // Take a snapshot count ONCE
+                        var teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+                        int total = await teamRows.CountAsync();
 
-Console.WriteLine($"🎯 Found {total} matches");
+                        Console.WriteLine($"🎯 Found {total} matches");
 
-for (int i = 0; i < total; i++)
-{
-    // Re-query every iteration to avoid stale handles
-    teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
+                        for (int i = 0; i < total; i++)
+                        {
+                            // Re-query every iteration to avoid stale handles
+                            teamRows = page.Locator(".tabellaQuoteSquadre.pointer");
 
-    if (i >= await teamRows.CountAsync())
-        break;
+                            if (i >= await teamRows.CountAsync())
+                                break;
 
-    var row = teamRows.Nth(i);
+                            var row = teamRows.Nth(i);
 
-    Console.WriteLine($"➡ Opening match {i + 1}/{total}");
-    await row.ScrollIntoViewIfNeededAsync();
-    await page.WaitForTimeoutAsync(300);
+                            Console.WriteLine($"➡ Opening match {i + 1}/{total}");
+                            await row.ScrollIntoViewIfNeededAsync();
+                            await page.WaitForTimeoutAsync(300);
 
-    await row.ClickAsync(new() { Force = true });
+                            await row.ClickAsync(new() { Force = true });
 
-    // 🔒 MATCH MODE (Giocatori only)
-    await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+                            // 🔒 MATCH MODE (Giocatori only)
+                            await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+                        }
 
-    // Small settle before next iteration
-    await page.WaitForTimeoutAsync(400);
-}
+                        // Small settle before next iteration
+                        await page.WaitForTimeoutAsync(400);
+                    }
 
-Console.WriteLine("✅ All matches processed");
+                    Console.WriteLine("✅ All matches processed");
 
+                    foreach (var m in matches)
+                    {
+                        if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Console.WriteLine(
+                                $"[DEBUG][PRE-TRANSFORM] {m.Teams} GiocatoreCalcio = " +
+                                (m.GiocatoreCalcio == null ? "NULL" : $"COUNT={m.GiocatoreCalcio.Count}")
+                            );
+                        }
+                    }
 
                     await TransformAndExportAsync(
                         $"{sport}_{league.Replace(" ", "_")}.json",
