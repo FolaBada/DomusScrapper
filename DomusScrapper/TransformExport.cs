@@ -132,33 +132,30 @@ namespace DomusScrapper
 
                 }
 
-                if (isBasket || isBaseball || isTennis || isSoccer || isAmericanFootball || isIceHockey)
+if (isBasket || isBaseball || isTennis || isSoccer || isAmericanFootball || isIceHockey || isRugby)
                 {
                     if (ouOut.Count > 0) oddsOut["O/U"] = ouOut;
                 }
-                else
-                {
-                    var (uBest, oBest) = PickBestOU(m.OUTotals);
-                    if (uBest != null) oddsOut["UNDER"] = isAmericanFootball ? NumOrRawAF(uBest) : (TryNum(uBest, out var du) ? du : uBest);
-                    if (oBest != null) oddsOut["OVER"] = isAmericanFootball ? NumOrRawAF(oBest) : (TryNum(oBest, out var do_) ? do_ : oBest);
+           else
+{
+    var (uBest, oBest) = PickBestOU(m.OUTotals);
 
+    var bestOut = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-                    // soccer-only fallback remains the same
-                    if (!oddsOut.ContainsKey("UNDER") && !oddsOut.ContainsKey("OVER") && isSoccer)
-                    {
-                        string? uFlat = null, oFlat = null;
-                        m.Odds?.TryGetValue("UNDER", out uFlat);
-                        if (string.IsNullOrWhiteSpace(uFlat)) m.Odds?.TryGetValue("Under", out uFlat);
-                        m.Odds?.TryGetValue("OVER", out oFlat);
-                        if (string.IsNullOrWhiteSpace(oFlat)) m.Odds?.TryGetValue("Over", out oFlat);
-                        if (!string.IsNullOrWhiteSpace(uFlat))
-                            oddsOut["UNDER"] = isAmericanFootball ? NumOrRawAF(uFlat) : (TryNum(uFlat, out var du2) ? du2 : uFlat);
+    if (uBest != null)
+        bestOut["U"] = isAmericanFootball ? NumOrRawAF(uBest)
+                                          : (TryNum(uBest, out var du) ? du : uBest);
 
-                        if (!string.IsNullOrWhiteSpace(oFlat))
-                            oddsOut["OVER"] = isAmericanFootball ? NumOrRawAF(oFlat) : (TryNum(oFlat, out var do2) ? do2 : oFlat);
+    if (oBest != null)
+        bestOut["O"] = isAmericanFootball ? NumOrRawAF(oBest)
+                                          : (TryNum(oBest, out var do_) ? do_ : oBest);
 
-                    }
-                }
+    if (bestOut.Count > 0)
+        oddsOut["O/U"] = new Dictionary<string, object>
+        {
+            ["BEST"] = bestOut
+        };
+}
 
 
                 // {
@@ -376,16 +373,32 @@ if (isSoccer)
 
                                 var siNoOut = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-                                if (playerKv.Value.TryGetValue("SI", out var si))
-                                    siNoOut["SI"] = TryNum(si, out var dsi) ? dsi : si;
+                              var siOut = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
-                                // keep NO even if blank
-                                if (playerKv.Value.TryGetValue("NO", out var no))
-                                    siNoOut["NO"] = TryNum(no, out var dno) ? dno : no;
-                                else
-                                    siNoOut["NO"] = "";
+// Domus Marcatore = SI only
+foreach (var kv in playerKv.Value)
+{
+    var rawLabel = kv.Key?.Trim() ?? "";
+    var oddStr   = kv.Value?.Trim() ?? "";
 
-                                playersOut[playerName] = siNoOut;
+    if (!rawLabel.StartsWith("SI", StringComparison.OrdinalIgnoreCase))
+        continue;
+
+    if (decimal.TryParse(
+            oddStr.Replace(",", "."),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out var oddNum))
+        siOut["SI"] = oddNum;
+    else
+        siOut["SI"] = oddStr;
+
+    break; // only one SI exists
+}
+
+if (siOut.Count > 0)
+    playersOut[playerName] = siOut;
+
                             }
 
                             if (playersOut.Count > 0)

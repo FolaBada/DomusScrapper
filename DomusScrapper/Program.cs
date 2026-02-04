@@ -11,15 +11,14 @@ namespace DomusScrapper
     {
         // Choose your default rotation order here
         private static readonly string[] DefaultSports = new[]
-        {        
-        //          "Rugby",
+        {  
+            //  "Pallacanestro",
+            // "Tennis",
+             "Calcio",      
+                //  "Rugby",
         //   "ice-hockey",
             // "Football Americano",
-        //     "baseball",
-            "Pallacanestro",
-        //     "Tennis",
-            //  "Calcio",
-
+            // "base-ball",
         };
 
         public static async Task Main(string[] args)
@@ -44,7 +43,7 @@ namespace DomusScrapper
             var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
             {
                 Headless = false,
-                SlowMo   = 0,
+                SlowMo = 0,
                 Devtools = false
             });
 

@@ -9,7 +9,7 @@ namespace DomusScrapper
     public static partial class DomusScraper
     {
         // =========================================================
-        // MATCH MODE – GIOCATORI (returns GiocatoreCalcio structure)
+        // MATCH MODE – GIOCATORI (SAFE, OPTIONAL MARKETS)
         // =========================================================
         private static async Task<
             Dictionary<string,
@@ -26,7 +26,7 @@ namespace DomusScrapper
             var overlay = page.Locator("#xs-event-overlay-container").First;
 
             // -------------------------------------------------
-            // 1️⃣ Check if GIOCATORI exists
+            // 1️⃣ GIOCATORI BUTTON (OPTIONAL)
             // -------------------------------------------------
             var giocatoriBtn = overlay
                 .Locator("div.elemento-macro.pointer[data-id='m-244']")
@@ -34,144 +34,100 @@ namespace DomusScrapper
 
             try
             {
-                await giocatoriBtn.WaitForAsync(new()
-                {
-                    Timeout = 3000,
-                    State = WaitForSelectorState.Visible
-                });
+                await giocatoriBtn.WaitForAsync(new() { Timeout = 5000 });
             }
-          catch
-{
-    Console.WriteLine("⏭ No Giocatori market for this match, skipping");
-
-    // 🔒 Close overlay ONLY if it actually exists
-  Console.WriteLine("↩ Closing match overlay after missing Giocatori");
-
-try
-{
-    await CloseMatchOverlayAsync(page);
-}
-catch
-{
-    Console.WriteLine("⚠ Overlay close failed, forcing ESC");
-    try
-    {
-        await page.Keyboard.PressAsync("Escape");
-        await page.WaitForTimeoutAsync(500);
-    }
-    catch { }
-}
-
-return null;
-
-}
+            catch
+            {
+                Console.WriteLine("⏭ Giocatori macro not found after wait");
+                await SafeCloseOverlayAsync(page);
+                return null;
+            }
 
 
-            // -------------------------------------------------
-            // Click GIOCATORI
-            // -------------------------------------------------
             Console.WriteLine("➡ Clicking Giocatori");
+            await page.WaitForTimeoutAsync(400);
+
             await giocatoriBtn.ScrollIntoViewIfNeededAsync();
             await giocatoriBtn.ClickAsync(new() { Force = true });
-            await page.WaitForTimeoutAsync(800);
+            await page.WaitForTimeoutAsync(600);
+
+            var result =
+                new Dictionary<string,
+                    Dictionary<string,
+                        Dictionary<string,
+                            Dictionary<string, string>>>>(
+                    StringComparer.OrdinalIgnoreCase);
 
             // -------------------------------------------------
-            // MARCATORE
+            // 2️⃣ MARKETS (ALL OPTIONAL, SAME GUARD)
             // -------------------------------------------------
-            Console.WriteLine("➡ Selecting Marcatore market");
-
-            var marcatoreMacro = overlay
-                .Locator("div.elemento-macro.pointer[data-id='a-2544']")
-                .First;
-
-            await marcatoreMacro.WaitForAsync(new()
-            {
-                Timeout = 6000,
-                State = WaitForSelectorState.Visible
-            });
-
-            await marcatoreMacro.ScrollIntoViewIfNeededAsync();
-            await marcatoreMacro.ClickAsync(new() { Force = true });
-            await page.WaitForTimeoutAsync(800);
-
-            var result = await ExtractGiocatoriMarcatoreAsync(page, "marcatore");
+            await TryMarketAsync(page, overlay, result, "marcatore", "a-2544");
+            // await TryMarketAsync(page, overlay, result, "marcatore_duo",  "a-2671");
+            // await TryMarketAsync(page, overlay, result, "quasi_marcatore","a-3087");
+            // await TryMarketAsync(page, overlay, result, "cartellino",     "a-2526");
 
             await page.WaitForTimeoutAsync(pauseMs);
 
             // -------------------------------------------------
-            // OTHER MARKETS (READY, BUT COMMENTED)
+            // CLOSE OVERLAY
             // -------------------------------------------------
+            await SafeCloseOverlayAsync(page);
 
-            // // MARCATORE DUO
-            // var marcatoreDuoMacro = overlay
-            //     .Locator("div.elemento-macro.pointer[data-id='a-2671']").First;
-            // await marcatoreDuoMacro.ClickAsync(new() { Force = true });
-            // await page.WaitForTimeoutAsync(800);
-            // MergeGiocatore(result,
-            //     await ExtractGiocatoriMarcatoreAsync(page, "marcatore_duo"));
-
-            // // QUASI MARCATORE+
-            // var quasiMarcatoreMacro = overlay
-            //     .Locator("div.elemento-macro.pointer[data-id='a-3087']").First;
-            // await quasiMarcatoreMacro.ClickAsync(new() { Force = true });
-            // await page.WaitForTimeoutAsync(800);
-            // MergeGiocatore(result,
-            //     await ExtractGiocatoriMarcatoreAsync(page, "quasi_marcatore"));
-
-            // // CARTELLINO
-            // var cartellinoMacro = overlay
-            //     .Locator("div.elemento-macro.pointer[data-id='a-2526']").First;
-            // await cartellinoMacro.ClickAsync(new() { Force = true });
-            // await page.WaitForTimeoutAsync(800);
-            // MergeGiocatore(result,
-            //     await ExtractGiocatoriMarcatoreAsync(page, "cartellino"));
-
-            // -------------------------------------------------
-            // Close overlay
-            // -------------------------------------------------
-            await CloseMatchOverlayAsync(page);
-            return result;
+            return result.Count == 0 ? null : result;
         }
 
         // =========================================================
-        // CLOSE OVERLAY (single source of truth)
+        // SAFE MARKET HANDLER (NO TIMEOUTS)
         // =========================================================
-        private static async Task CloseMatchOverlayAsync(IPage page)
+        private static async Task TryMarketAsync(
+            IPage page,
+            ILocator overlay,
+            Dictionary<string,
+                Dictionary<string,
+                    Dictionary<string,
+                        Dictionary<string, string>>>> target,
+            string marketKey,
+            string dataId
+        )
         {
-            var overlay = page.Locator("#xs-event-overlay-container").First;
+            Console.WriteLine($"➡ Checking {marketKey}");
 
-            Console.WriteLine("❌ Closing match overlay");
-
-            var closeBtn = overlay
-                .Locator(".xs_eventOverlay__Header__title__closeButton")
+            var macro = overlay
+                .Locator($"div.elemento-macro.pointer[data-id='{dataId}']")
                 .First;
 
-            await closeBtn.WaitForAsync(new()
+            if (!await macro.IsVisibleAsync(new() { Timeout = 1200 }))
             {
-                Timeout = 5000,
-                State = WaitForSelectorState.Visible
-            });
+                Console.WriteLine($"↪ {marketKey} not available");
+                return;
+            }
 
-            await closeBtn.ScrollIntoViewIfNeededAsync();
-            await closeBtn.ClickAsync(new() { Force = true });
+            await macro.ScrollIntoViewIfNeededAsync();
+            await macro.ClickAsync(new() { Force = true });
+            await page.WaitForTimeoutAsync(600);
 
-            await page.WaitForSelectorAsync(
-                ".tabellaQuoteSquadre.pointer",
-                new() { Timeout = 8000 }
-            );
+            var extracted = await ExtractGiocatoriGenericAsync(page, marketKey);
 
-            Console.WriteLine("↩ Returned to league grid");
+            if (extracted.Count > 0)
+            {
+                target[marketKey] = extracted[marketKey];
+                Console.WriteLine($"✅ {marketKey} extracted");
+            }
+            else
+            {
+                Console.WriteLine($"↪ {marketKey} empty");
+            }
         }
 
         // =========================================================
-        // EXTRACT GIOCATORI (GENERIC, MARKET-AWARE)
+        // GENERIC EXTRACTION (USED BY ALL MARKETS)
         // =========================================================
         private static async Task<
             Dictionary<string,
                 Dictionary<string,
                     Dictionary<string,
                         Dictionary<string, string>>>>>
-        ExtractGiocatoriMarcatoreAsync(
+        ExtractGiocatoriGenericAsync(
             IPage page,
             string marketKey
         )
@@ -197,7 +153,7 @@ return null;
                 try { title = (await header.InnerTextAsync()).Trim(); }
                 catch { continue; }
 
-                // PLAYER (TEAM)
+                // PLAYER + TEAM
                 var m = Regex.Match(title, @"^(.*?)\s+\((.*?)\)",
                     RegexOptions.IgnoreCase);
                 if (!m.Success) continue;
@@ -208,15 +164,15 @@ return null;
                 var cls = await header.GetAttributeAsync("class") ?? "";
                 if (cls.Contains("collapsed", StringComparison.OrdinalIgnoreCase))
                 {
-                    await header.ScrollIntoViewIfNeededAsync();
                     await header.ClickAsync(new() { Force = true });
-                    await page.WaitForTimeoutAsync(250);
+                    await page.WaitForTimeoutAsync(200);
                 }
 
                 var container = header.Locator(
                     "xpath=following-sibling::div[contains(@class,'tabella-quote-extra')]");
 
-                if (!await container.IsVisibleAsync()) continue;
+                if (!await container.IsVisibleAsync())
+                    continue;
 
                 if (!result[marketKey].ContainsKey(team))
                     result[marketKey][team] =
@@ -236,10 +192,8 @@ return null;
                         var spans = quotes.Nth(q).Locator("span");
                         if (await spans.CountAsync() < 2) continue;
 
-                        string label =
-                            (await spans.Nth(0).InnerTextAsync()).Trim();
-                        string odd =
-                            (await spans.Nth(1).InnerTextAsync()).Trim();
+                        string label = (await spans.Nth(0).InnerTextAsync()).Trim();
+                        string odd = (await spans.Nth(1).InnerTextAsync()).Trim();
 
                         result[marketKey][team][player][label] = odd;
                     }
@@ -251,21 +205,38 @@ return null;
         }
 
         // =========================================================
-        // OPTIONAL MERGE HELPER (used by commented markets)
+        // SAFE OVERLAY CLOSE (NEVER BREAKS FLOW)
         // =========================================================
-        private static void MergeGiocatore(
-            Dictionary<string,
-                Dictionary<string,
-                    Dictionary<string,
-                        Dictionary<string, string>>>> target,
-            Dictionary<string,
-                Dictionary<string,
-                    Dictionary<string,
-                        Dictionary<string, string>>>> source
-        )
+        private static async Task SafeCloseOverlayAsync(IPage page)
         {
-            foreach (var market in source)
-                target[market.Key] = market.Value;
+            Console.WriteLine("❌ Closing match overlay");
+
+            try
+            {
+                var overlay = page.Locator("#xs-event-overlay-container").First;
+                var closeBtn = overlay
+                    .Locator(".xs_eventOverlay__Header__title__closeButton")
+                    .First;
+
+                if (await closeBtn.IsVisibleAsync(new() { Timeout = 1500 }))
+                {
+                    await closeBtn.ClickAsync(new() { Force = true });
+                }
+                else
+                {
+                    await page.Keyboard.PressAsync("Escape");
+                }
+            }
+            catch
+            {
+                try
+                {
+                    await page.Keyboard.PressAsync("Escape");
+                }
+                catch { }
+            }
+
+            await page.WaitForTimeoutAsync(600);
         }
     }
 }

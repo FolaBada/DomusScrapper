@@ -1,0 +1,50 @@
+[
+  {
+    "sport": "rugby",
+    "Teams": "Francia vs Irlanda",
+    "Bookmaker": "Domusbet",
+    "League": "Sei Nazioni",
+    "Odds": {
+      "1": 1.14,
+      "X": 29.00,
+      "2": 5.20,
+      "O/U": {
+        "50.5": {
+          "U": 1.84,
+          "O": 1.83
+        }
+      },
+      "1 2 + Handicap": {
+        "13.5": {
+          "1": 1.88,
+          "2": 1.79
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-03T23:47:59.4101767Z"
+  },
+  {
+    "sport": "rugby",
+    "Teams": "Italia vs Scozia",
+    "Bookmaker": "Domusbet",
+    "League": "Sei Nazioni",
+    "Odds": {
+      "1": 3.85,
+      "X": 25.00,
+      "2": 1.25,
+      "O/U": {
+        "48.5": {
+          "U": 1.80,
+          "O": 1.87
+        }
+      },
+      "1 2 + Handicap": {
+        "-9.5": {
+          "1": 1.80,
+          "2": 1.87
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-03T23:47:59.4101857Z"
+  }
+]

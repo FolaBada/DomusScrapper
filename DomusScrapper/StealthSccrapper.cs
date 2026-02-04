@@ -169,9 +169,25 @@ namespace DomusScrapper
                     }
                     else if (sport.Equals("Rugby", StringComparison.OrdinalIgnoreCase))
                     {
-                        await EnrichRugbyOUAsync(page, matches);
-                        await EnrichRugbyHandicapAsync(page, matches);
+                        Console.WriteLine("[RUGBY] Extracting INLINE O/U + Handicap");
+
+                        // 1️⃣ UNDER / OVER (INLINE)
+                        await EnsureRugbyUnderOverViewAsync(page);
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await EnrichRugbyInlineOUAsync(page, m);
+                        }
+
+                        // 2️⃣ HANDICAP (INLINE)
+                        await EnsureRugbyHandicapViewAsync(page);
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await EnrichRugbyInlineHandicapAsync(page, m);
+                        }
                     }
+
                     else if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase)
                        || sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
                     {
@@ -185,6 +201,22 @@ namespace DomusScrapper
                             await ReadBasketOUAndHandicapSequentialAsync(page, m);
                         }
                     }
+
+                    else if (sport.Equals("Tennis", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[TENNIS] Extracting O/U + Handicap per row");
+
+                        await page.WaitForTimeoutAsync(300);
+
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await ReadTennisOUAndHandicapSequentialAsync(page, m);
+                        }
+                    }
+
+
+
 
 
                     // soccer handled separately (OU + giocatori)
@@ -267,14 +299,14 @@ namespace DomusScrapper
 
                             await row.ClickAsync(new() { Force = true });
 
-
                             var giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
 
                             if (giocatori == null || giocatori.Count == 0)
                             {
-                                Console.WriteLine("↪ Skipped match without Giocatori");
-                                continue;
+                                Console.WriteLine("↪ Modal Giocatori empty or missing, keeping existing data");
+                                continue; // ← DO NOT discard the match
                             }
+
 
                             // find MatchData corresponding to this row
                             // Extract teams from the clicked row
@@ -373,132 +405,384 @@ namespace DomusScrapper
         }
 
 
-    private static async Task ReadBasketOUAndHandicapSequentialAsync(
-    IPage page,
-    MatchData match
-)
-{
-    var row = match.Row
-        .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
-        .First;
+        private static async Task EnrichRugbyInlineOUAsync(
+            IPage page,
+            MatchData match
+        )
+        {
+            var row = match.Row
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
+                .First;
 
-    var buttons = row.Locator("button.dropdown-toggle");
-    int btnCount = await buttons.CountAsync();
+            var grid = row.Locator(".gridInterernaQuotazioni");
+            if (!await grid.IsVisibleAsync()) return;
 
-    if (btnCount < 2)
-    {
-        Console.WriteLine("[BASKET] Dropdown buttons not found");
-        return;
-    }
+            var lineEl = grid.Locator("span.uo-selezionato").First;
+            if (!await lineEl.IsVisibleAsync()) return;
 
-    // =====================
-    // 1️⃣ UNDER / OVER
-    // =====================
-    var ouBtn = buttons.Nth(0);
+            string line = (await lineEl.InnerTextAsync()).Trim();
 
-    try
-    {
-        await ouBtn.ClickAsync(new() { Force = true });
+            var under = grid
+                .Locator("p.titoloQuotazione:has-text('UNDER')")
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]//p[contains(@class,'tipoQuotazione_1')]");
 
-        await page.WaitForSelectorAsync(
-            "#uo-box-dropdown",
-            new() { Timeout = 3000, State = WaitForSelectorState.Attached }
-        );
+            var over = grid
+                .Locator("p.titoloQuotazione:has-text('OVER')")
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]//p[contains(@class,'tipoQuotazione_1')]");
 
-    var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+            if (!await under.IsVisibleAsync() || !await over.IsVisibleAsync())
+                return;
 
-// 🔥 iterate EACH LINE anchor
-var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
-int lineCount = await lineAnchors.CountAsync();
+            match.OUTotals ??= new(StringComparer.OrdinalIgnoreCase);
+            match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["UNDER"] = (await under.InnerTextAsync()).Trim(),
+                ["OVER"] = (await over.InnerTextAsync()).Trim()
+            };
 
-for (int i = 0; i < lineCount; i++)
-{
-    var lineEl = lineAnchors.Nth(i);
-    if (!await lineEl.IsVisibleAsync()) continue;
+            Console.WriteLine($"[RUGBY][OU] {match.Teams} {line}");
+        }
 
-    string line = (await lineEl.InnerTextAsync()).Trim();
 
-    // UNDER = first following quota
-    var underQuote = lineEl
-        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
 
-    // OVER = second following quota
-    var overQuote = lineEl
-        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+        private static async Task EnsureRugbyUnderOverViewAsync(IPage page)
+        {
+            var root = page.Locator("#primo-blocco-sport");
 
-    if (!await underQuote.IsVisibleAsync() || !await overQuote.IsVisibleAsync())
-        continue;
+            var macro = root.Locator(
+                "div.elemento-macro.elementoDropdown[data-id='a-435']"
+            ).First;
 
-    if (!match.OUTotals.ContainsKey(line))
-        match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase);
+            if (!await macro.IsVisibleAsync(new() { Timeout = 2000 }))
+            {
+                Console.WriteLine("[RUGBY][OU] Under/Over macro not found");
+                return;
+            }
 
-    match.OUTotals[line]["UNDER"] = (await underQuote.InnerTextAsync()).Trim();
-    match.OUTotals[line]["OVER"]  = (await overQuote.InnerTextAsync()).Trim();
-}
- }
-    catch (Exception ex)
-    {
-        Console.WriteLine("[BASKET][OU] dropdown failed: " + ex.Message);
-    }
-    finally
-    {
-        try { await page.Keyboard.PressAsync("Escape"); } catch { }
-        try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
-        await page.WaitForTimeoutAsync(150);
-    }
+            var cls = await macro.GetAttributeAsync("class") ?? "";
+            if (!cls.Contains("icona-selezionata"))
+            {
+                await macro.ScrollIntoViewIfNeededAsync();
+                await macro.ClickAsync(new() { Force = true });
+                await page.WaitForTimeoutAsync(400);
+            }
 
-    // =====================
-    // 2️⃣ HANDICAP
-    // =====================
-    var hcpBtn = buttons.Nth(1);
+            Console.WriteLine("[RUGBY][OU] Under/Over macro active");
+        }
 
-    try
-    {
-        await hcpBtn.ClickAsync(new() { Force = true });
 
-        await page.WaitForSelectorAsync(
-            "#uo-box-dropdown",
-            new() { Timeout = 3000, State = WaitForSelectorState.Attached }
-        );
-var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+        private static async Task ReadTennisOUAndHandicapSequentialAsync(
+            IPage page,
+            MatchData match
+        )
+        {
+            var row = match.Row
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
+                .First;
 
-var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
-int lineCount = await lineAnchors.CountAsync();
+            var buttons = row.Locator("button.dropdown-toggle");
+            int btnCount = await buttons.CountAsync();
 
-for (int i = 0; i < lineCount; i++)
-{
-    var lineEl = lineAnchors.Nth(i);
-    if (!await lineEl.IsVisibleAsync()) continue;
+            // Tennis sometimes only exposes 1 dropdown (O/U),
+            // sometimes both (O/U + HCP)
+            if (btnCount == 0)
+                return;
 
-    string line = (await lineEl.InnerTextAsync()).Trim();
+            // =====================
+            // 1️⃣ UNDER / OVER
+            // =====================
+            var ouBtn = buttons.Nth(0);
 
-    var oneQuote = lineEl
-        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+            try
+            {
+                await ouBtn.ClickAsync(new() { Force = true });
 
-    var twoQuote = lineEl
-        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+                var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+                await dropdown.WaitForAsync(new() { Timeout = 3000 });
 
-    if (!await oneQuote.IsVisibleAsync() || !await twoQuote.IsVisibleAsync())
-        continue;
+                var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
+                int lineCount = await lineAnchors.CountAsync();
 
-    if (!match.TTPlusHandicap.ContainsKey(line))
-        match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < lineCount; i++)
+                {
+                    var lineEl = lineAnchors.Nth(i);
+                    if (!await lineEl.IsVisibleAsync()) continue;
 
-    match.TTPlusHandicap[line]["1"] = (await oneQuote.InnerTextAsync()).Trim();
-    match.TTPlusHandicap[line]["2"] = (await twoQuote.InnerTextAsync()).Trim();
-}
- }
-    catch (Exception ex)
-    {
-        Console.WriteLine("[BASKET][HCP] dropdown failed: " + ex.Message);
-    }
-    finally
-    {
-        try { await page.Keyboard.PressAsync("Escape"); } catch { }
-        try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
-        await page.WaitForTimeoutAsync(150);
-    }
-}
+                    string line = (await lineEl.InnerTextAsync()).Trim();
+
+                    var underQuote = lineEl
+                        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    var overQuote = lineEl
+                        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    if (!await underQuote.IsVisibleAsync() || !await overQuote.IsVisibleAsync())
+                        continue;
+
+                    match.OUTotals ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (!match.OUTotals.ContainsKey(line))
+                        match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase);
+
+                    match.OUTotals[line]["UNDER"] = (await underQuote.InnerTextAsync()).Trim();
+                    match.OUTotals[line]["OVER"] = (await overQuote.InnerTextAsync()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[TENNIS][OU] dropdown failed: " + ex.Message);
+            }
+            finally
+            {
+                try { await page.Keyboard.PressAsync("Escape"); } catch { }
+                try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+                await page.WaitForTimeoutAsync(150);
+            }
+
+            // =====================
+            // 2️⃣ HANDICAP (if exists)
+            // =====================
+            if (btnCount < 2)
+                return;
+
+            var hcpBtn = buttons.Nth(1);
+
+            try
+            {
+                await hcpBtn.ClickAsync(new() { Force = true });
+
+                var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+                await dropdown.WaitForAsync(new() { Timeout = 3000 });
+
+                var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
+                int lineCount = await lineAnchors.CountAsync();
+
+                for (int i = 0; i < lineCount; i++)
+                {
+                    var lineEl = lineAnchors.Nth(i);
+                    if (!await lineEl.IsVisibleAsync()) continue;
+
+                    string line = (await lineEl.InnerTextAsync()).Trim();
+
+                    var oneQuote = lineEl
+                        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    var twoQuote = lineEl
+                        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    if (!await oneQuote.IsVisibleAsync() || !await twoQuote.IsVisibleAsync())
+                        continue;
+
+                    match.TTPlusHandicap ??= new(StringComparer.OrdinalIgnoreCase);
+                    if (!match.TTPlusHandicap.ContainsKey(line))
+                        match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase);
+
+                    match.TTPlusHandicap[line]["1"] = (await oneQuote.InnerTextAsync()).Trim();
+                    match.TTPlusHandicap[line]["2"] = (await twoQuote.InnerTextAsync()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[TENNIS][HCP] dropdown failed: " + ex.Message);
+            }
+            finally
+            {
+                try { await page.Keyboard.PressAsync("Escape"); } catch { }
+                try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+                await page.WaitForTimeoutAsync(150);
+            }
+        }
+        private static async Task EnrichRugbyInlineHandicapAsync(
+            IPage page,
+            MatchData match
+        )
+        {
+            var row = match.Row
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
+                .First;
+
+            var grid = row.Locator(".gridInterernaQuotazioni");
+            if (!await grid.IsVisibleAsync()) return;
+
+            var lineEl = grid.Locator("span.uo-selezionato").First;
+            if (!await lineEl.IsVisibleAsync()) return;
+
+            string line = (await lineEl.InnerTextAsync()).Trim();
+
+            var one = grid
+                .Locator("p.titoloQuotazione:has-text('1')")
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]//p[contains(@class,'tipoQuotazione_1')]");
+
+            var two = grid
+                .Locator("p.titoloQuotazione:has-text('2')")
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreSingolaQuota')]//p[contains(@class,'tipoQuotazione_1')]");
+
+            if (!await one.IsVisibleAsync() || !await two.IsVisibleAsync())
+                return;
+
+            match.TTPlusHandicap ??= new(StringComparer.OrdinalIgnoreCase);
+            match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["1"] = (await one.InnerTextAsync()).Trim(),
+                ["2"] = (await two.InnerTextAsync()).Trim()
+            };
+
+            Console.WriteLine($"[RUGBY][HCP] {match.Teams} {line}");
+        }
+
+
+
+
+        private static async Task ClickBasketOrBaseballGiocatoriAsync(IPage page)
+        {
+            var giocatori = page.Locator(
+                "div.elemento-macro.pointer[data-id='m-229']"
+            ).First;
+
+            if (!await giocatori.IsVisibleAsync(new() { Timeout = 3000 }))
+            {
+                Console.WriteLine("[GIocatori] Basket/Baseball macro not visible");
+                return;
+            }
+
+            var cls = await giocatori.GetAttributeAsync("class") ?? "";
+            if (!cls.Contains("icona-selezionata"))
+            {
+                await giocatori.ScrollIntoViewIfNeededAsync();
+                await giocatori.ClickAsync(new() { Force = true });
+                await page.WaitForTimeoutAsync(400);
+            }
+
+            Console.WriteLine("[GIocatori] Basket/Baseball macro clicked");
+        }
+
+
+
+        private static async Task ReadBasketOUAndHandicapSequentialAsync(
+        IPage page,
+        MatchData match
+    )
+        {
+            var row = match.Row
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
+                .First;
+
+            var buttons = row.Locator("button.dropdown-toggle");
+            int btnCount = await buttons.CountAsync();
+
+            if (btnCount < 2)
+            {
+                Console.WriteLine("[BASKET] Dropdown buttons not found");
+                return;
+            }
+
+            // =====================
+            // 1️⃣ UNDER / OVER
+            // =====================
+            var ouBtn = buttons.Nth(0);
+
+            try
+            {
+                await ouBtn.ClickAsync(new() { Force = true });
+
+                await page.WaitForSelectorAsync(
+                    "#uo-box-dropdown",
+                    new() { Timeout = 3000, State = WaitForSelectorState.Attached }
+                );
+
+                var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+
+                // 🔥 iterate EACH LINE anchor
+                var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
+                int lineCount = await lineAnchors.CountAsync();
+
+                for (int i = 0; i < lineCount; i++)
+                {
+                    var lineEl = lineAnchors.Nth(i);
+                    if (!await lineEl.IsVisibleAsync()) continue;
+
+                    string line = (await lineEl.InnerTextAsync()).Trim();
+
+                    // UNDER = first following quota
+                    var underQuote = lineEl
+                        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    // OVER = second following quota
+                    var overQuote = lineEl
+                        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    if (!await underQuote.IsVisibleAsync() || !await overQuote.IsVisibleAsync())
+                        continue;
+
+                    if (!match.OUTotals.ContainsKey(line))
+                        match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase);
+
+                    match.OUTotals[line]["UNDER"] = (await underQuote.InnerTextAsync()).Trim();
+                    match.OUTotals[line]["OVER"] = (await overQuote.InnerTextAsync()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[BASKET][OU] dropdown failed: " + ex.Message);
+            }
+            finally
+            {
+                try { await page.Keyboard.PressAsync("Escape"); } catch { }
+                try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+                await page.WaitForTimeoutAsync(150);
+            }
+
+            // =====================
+            // 2️⃣ HANDICAP
+            // =====================
+            var hcpBtn = buttons.Nth(1);
+
+            try
+            {
+                await hcpBtn.ClickAsync(new() { Force = true });
+
+                await page.WaitForSelectorAsync(
+                    "#uo-box-dropdown",
+                    new() { Timeout = 3000, State = WaitForSelectorState.Attached }
+                );
+                var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+
+                var lineAnchors = dropdown.Locator("a.dropdown-item.text-center");
+                int lineCount = await lineAnchors.CountAsync();
+
+                for (int i = 0; i < lineCount; i++)
+                {
+                    var lineEl = lineAnchors.Nth(i);
+                    if (!await lineEl.IsVisibleAsync()) continue;
+
+                    string line = (await lineEl.InnerTextAsync()).Trim();
+
+                    var oneQuote = lineEl
+                        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    var twoQuote = lineEl
+                        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    if (!await oneQuote.IsVisibleAsync() || !await twoQuote.IsVisibleAsync())
+                        continue;
+
+                    if (!match.TTPlusHandicap.ContainsKey(line))
+                        match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase);
+
+                    match.TTPlusHandicap[line]["1"] = (await oneQuote.InnerTextAsync()).Trim();
+                    match.TTPlusHandicap[line]["2"] = (await twoQuote.InnerTextAsync()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[BASKET][HCP] dropdown failed: " + ex.Message);
+            }
+            finally
+            {
+                try { await page.Keyboard.PressAsync("Escape"); } catch { }
+                try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+                await page.WaitForTimeoutAsync(150);
+            }
+        }
 
 
         // DomusScraper.cs  (add inside DomusScraper class)
@@ -643,6 +927,60 @@ for (int i = 0; i < lineCount; i++)
                             await ReadBasketOUAndHandicapSequentialAsync(page, m);
                         }
                     }
+                    if (sport.Equals("Tennis", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[TENNIS] Extracting O/U + Handicap per row (RunSinglePageAsync)");
+
+                        await page.WaitForTimeoutAsync(300);
+
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await ReadTennisOUAndHandicapSequentialAsync(page, m);
+                        }
+                    }
+
+
+                    else if (sport.Equals("Rugby", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[RUGBY] Extracting INLINE O/U + Handicap (RunSinglePageAsync)");
+
+                        await page.WaitForTimeoutAsync(300);
+
+                        // 1️⃣ UNDER / OVER (INLINE)
+                        await EnsureRugbyUnderOverViewAsync(page);
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await EnrichRugbyInlineOUAsync(page, m);
+                        }
+
+                        // 2️⃣ HANDICAP (INLINE)
+                        await EnsureRugbyHandicapViewAsync(page);
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await EnrichRugbyInlineHandicapAsync(page, m);
+                        }
+                    }
+
+                    else if (sport.Equals("Baseball", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Console.WriteLine("[BASEBALL] Extracting O/U + Handicap per row");
+
+                        await page.WaitForTimeoutAsync(300);
+
+                        foreach (var m in matches)
+                        {
+                            if (m.Row == null) continue;
+                            await ReadBaseballOUAndHandicapSequentialAsync(page, m);
+                        }
+                    }
+
+
+
+
+
 
 
 
@@ -683,7 +1021,11 @@ for (int i = 0; i < lineCount; i++)
                         }
                     }
                     // 👆 AFTER base odds + O/U + giocatori
-                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                    if (
+                        sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase) ||
+                        sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase) ||
+                        sport.Equals("Basket", StringComparison.OrdinalIgnoreCase)
+                    )
                     {
                         // ================= MATCH-MODE PHASE =================
                         Console.WriteLine("🚪 Starting per-match modal phase");
@@ -711,7 +1053,50 @@ for (int i = 0; i < lineCount; i++)
                             await row.ClickAsync(new() { Force = true });
 
                             // 🔒 MATCH MODE (Giocatori only)
-                            await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+// 🔒 MATCH MODE (Giocatori only)
+var giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+
+if (giocatori != null && giocatori.Count > 0)
+{
+    // Resolve teams from the row
+    string? teamsKey = null;
+    try
+    {
+        var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
+        var t = bolds
+            .Select(x => x?.Replace('\u00A0', ' ').Trim())
+            .Where(x => !string.IsNullOrWhiteSpace(x) &&
+                        !x.Equals("vs", StringComparison.OrdinalIgnoreCase))
+            .Take(2)
+            .ToList();
+
+        if (t.Count == 2)
+            teamsKey = $"{t[0]} vs {t[1]}";
+    }
+    catch { }
+
+    if (teamsKey != null)
+    {
+        var matchData = matches.FirstOrDefault(m =>
+            CanonTeamsKey(m.Teams) == CanonTeamsKey(teamsKey));
+
+        if (matchData != null)
+        {
+            matchData.GiocatoreCalcio = giocatori;
+            Console.WriteLine(
+                $"✅ [SINGLE][MODAL] {teamsKey} GiocatoreCalcio attached COUNT={giocatori.Count}"
+            );
+        }
+        else
+        {
+            Console.WriteLine($"⚠ [SINGLE][MODAL] MatchData not found for {teamsKey}");
+        }
+    }
+}
+else
+{
+    Console.WriteLine("↪ [SINGLE][MODAL] Giocatori empty, nothing attached");
+}
                         }
 
                         // Small settle before next iteration
@@ -763,6 +1148,132 @@ for (int i = 0; i < lineCount; i++)
                 }
             }
         }
+
+        private static async Task ReadBaseballOUAndHandicapSequentialAsync(
+          IPage page,
+          MatchData match
+      )
+        {
+            var row = match.Row
+                .Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]")
+                .First;
+
+            var buttons = row.Locator("button.dropdown-toggle");
+            int btnCount = await buttons.CountAsync();
+
+            if (btnCount < 2)
+            {
+                Console.WriteLine("[BASEBALL] Dropdown buttons not found");
+                return;
+            }
+
+            // =====================
+            // 1️⃣ UNDER / OVER
+            // =====================
+            var ouBtn = buttons.Nth(0);
+
+            try
+            {
+                await ouBtn.ClickAsync(new() { Force = true });
+
+                await page.WaitForSelectorAsync(
+                    "#uo-box-dropdown",
+                    new() { Timeout = 3000, State = WaitForSelectorState.Attached }
+                );
+
+                var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+                var lines = dropdown.Locator("a.dropdown-item.text-center");
+
+                int count = await lines.CountAsync();
+
+                for (int i = 0; i < count; i++)
+                {
+                    var lineEl = lines.Nth(i);
+                    if (!await lineEl.IsVisibleAsync()) continue;
+
+                    string line = (await lineEl.InnerTextAsync()).Trim();
+
+                    var under = lineEl
+                        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    var over = lineEl
+                        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    if (!await under.IsVisibleAsync() || !await over.IsVisibleAsync())
+                        continue;
+
+                    if (!match.OUTotals.ContainsKey(line))
+                        match.OUTotals[line] = new(StringComparer.OrdinalIgnoreCase);
+
+                    match.OUTotals[line]["UNDER"] = (await under.InnerTextAsync()).Trim();
+                    match.OUTotals[line]["OVER"] = (await over.InnerTextAsync()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[BASEBALL][OU] failed: " + ex.Message);
+            }
+            finally
+            {
+                try { await page.Keyboard.PressAsync("Escape"); } catch { }
+                try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+                await page.WaitForTimeoutAsync(150);
+            }
+
+            // =====================
+            // 2️⃣ HANDICAP
+            // =====================
+            var hcpBtn = buttons.Nth(1);
+
+            try
+            {
+                await hcpBtn.ClickAsync(new() { Force = true });
+
+                await page.WaitForSelectorAsync(
+                    "#uo-box-dropdown",
+                    new() { Timeout = 3000, State = WaitForSelectorState.Attached }
+                );
+
+                var dropdown = page.Locator("#uo-box-dropdown.show").Last;
+                var lines = dropdown.Locator("a.dropdown-item.text-center");
+
+                int count = await lines.CountAsync();
+
+                for (int i = 0; i < count; i++)
+                {
+                    var lineEl = lines.Nth(i);
+                    if (!await lineEl.IsVisibleAsync()) continue;
+
+                    string line = (await lineEl.InnerTextAsync()).Trim();
+
+                    var one = lineEl
+                        .Locator("xpath=following-sibling::div[1]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    var two = lineEl
+                        .Locator("xpath=following-sibling::div[2]//p[contains(@class,'tipoQuotazione_1')]");
+
+                    if (!await one.IsVisibleAsync() || !await two.IsVisibleAsync())
+                        continue;
+
+                    if (!match.TTPlusHandicap.ContainsKey(line))
+                        match.TTPlusHandicap[line] = new(StringComparer.OrdinalIgnoreCase);
+
+                    match.TTPlusHandicap[line]["1"] = (await one.InnerTextAsync()).Trim();
+                    match.TTPlusHandicap[line]["2"] = (await two.InnerTextAsync()).Trim();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("[BASEBALL][HCP] failed: " + ex.Message);
+            }
+            finally
+            {
+                try { await page.Keyboard.PressAsync("Escape"); } catch { }
+                try { await page.EvaluateAsync("() => document.body.click()"); } catch { }
+                await page.WaitForTimeoutAsync(150);
+            }
+        }
+
 
         private static async Task<(string line, string under, string over)?>
         ExtractSoccerInlineOUFromGridAsync(ILocator row)
@@ -1285,84 +1796,29 @@ for (int i = 0; i < lineCount; i++)
         // ===== ADD BELOW: helper — ensure Rugby Handicap macro is ON =====
         private static async Task EnsureRugbyHandicapViewAsync(IPage page)
         {
-            try
+            var root = page.Locator("#primo-blocco-sport");
+
+            var macro = root.Locator(
+                "div.elemento-macro.elementoDropdown[data-id='a-831']"
+            ).First;
+
+            if (!await macro.IsVisibleAsync(new() { Timeout = 2000 }))
             {
-                // Pick any macro that switches to Handicap view.
-                // Example provided:
-                // <div data-id="a-831" class="... elementoDropdown ..."><p>T/T Handicap</p></div>
-                var macros = page.Locator("div.elemento-macro.elementoDropdown:has(p:has-text('Handicap'))");
-
-                int count = 0; try { count = await macros.CountAsync(); } catch { }
-                for (int i = 0; i < count; i++)
-                {
-                    var m = macros.Nth(i);
-                    // If it's already selected it may have 'icona-selezionata' — skip
-                    var cls = await m.GetAttributeAsync("class") ?? "";
-                    var isSelected = cls.IndexOf("icona-selezionata", StringComparison.OrdinalIgnoreCase) >= 0;
-
-                    if (!isSelected && await m.IsVisibleAsync(new() { Timeout = 400 }))
-                    {
-                        await m.ScrollIntoViewIfNeededAsync();
-                        await m.ClickAsync(new() { Timeout = 1200 });
-                        await page.WaitForTimeoutAsync(250);
-                    }
-                }
+                Console.WriteLine("[RUGBY][HCP] Handicap macro not found");
+                return;
             }
-            catch { /* non-fatal */ }
+
+            var cls = await macro.GetAttributeAsync("class") ?? "";
+            if (!cls.Contains("icona-selezionata"))
+            {
+                await macro.ScrollIntoViewIfNeededAsync();
+                await macro.ClickAsync(new() { Force = true });
+                await page.WaitForTimeoutAsync(400);
+            }
+
+            Console.WriteLine("[RUGBY][HCP] Handicap macro active");
         }
-
-        // ===== ADD BELOW: helper — Rugby Handicap per row (inline + dropdown) =====
-        private static async Task EnrichRugbyHandicapInRowAsync(
-            IPage page, ILocator matchRow, Dictionary<string, Dictionary<string, string>> hcp)
-        {
-            var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-
-            // A) Inline selected HCP (if the macro switched grid to Handicap and the row shows an inline selected line)
-            var inline = await ExtractInlineHcpNoDropdownAsync(row);
-            if (inline is { } h)
-            {
-                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (!string.IsNullOrWhiteSpace(h.one)) sides["1"] = h.one;
-                if (!string.IsNullOrWhiteSpace(h.two)) sides["2"] = h.two;
-                if (sides.Count > 0) hcp[h.line] = sides;
-            }
-
-            // B) Dropdown — collect all 1/2 handicap lines closest to the opened menu
-            var buttons = row.Locator("button.dropdown-toggle");
-            int btnCount = 0; try { btnCount = await buttons.CountAsync(); } catch { }
-
-            for (int b = 0; b < btnCount; b++)
-            {
-                var btn = buttons.Nth(b);
-                try
-                {
-                    if (!await btn.IsVisibleAsync(new() { Timeout = 400 })) continue;
-
-                    await btn.ScrollIntoViewIfNeededAsync();
-                    await btn.ClickAsync(new() { Timeout = 1200 });
-                    try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-
-                    var tuples = await ParseNearestTTMenuAsync(page, btn); // (raw, 1, 2)
-                    if (tuples.Count == 0) continue;
-
-                    foreach (var (raw, one, two) in tuples)
-                    {
-                        var line = NormalizeHcpLine(raw);
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(one)) sides["1"] = one.Trim();
-                        if (!string.IsNullOrWhiteSpace(two)) sides["2"] = two.Trim();
-                        if (sides.Count > 0) hcp[line] = sides;
-                    }
-
-                    // one dropdown per row is usually enough; remove this break if you want to parse all buttons
-                    break;
-                }
-                catch { /* keep going */ }
-                finally { try { await btn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-            }
-        }
-
+        //===== ADD BELOW: helper — Rugby Handicap per row (inline + dropdown) =====
 
         // === NEW: Ice Hockey 3-phase extractor (1-X-2 → Handicap → Under/Over) ===
         // Click the "Under/Over" macro by class+label (no data-id dependency)
@@ -2304,47 +2760,6 @@ for (int i = 0; i < lineCount; i++)
 
 
         // --- Rugby: collect only O/U for the current row ---
-        private static async Task EnrichRugbyOUAsync(IPage page, ILocator matchRow, Dictionary<string, Dictionary<string, string>> ou)
-        {
-            var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
-
-            // 1) Inline O/U (selected line visible in grid)
-            var inline = await ExtractInlineOUTotalsAsync(row);
-            if (inline is { } gotInline)
-            {
-                var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                if (!string.IsNullOrWhiteSpace(gotInline.under)) sides["UNDER"] = gotInline.under;
-                if (!string.IsNullOrWhiteSpace(gotInline.over)) sides["OVER"] = gotInline.over;
-                if (sides.Count > 0) ou[NormalizeOUTotalLine(gotInline.line)] = sides;
-            }
-
-            // 2) Dropdown O/U (if present) → collect all lines
-            var ouBtn = row.Locator("button.dropdown-toggle:has(span.uo-selezionato)");
-            if (!await ouBtn.IsVisibleAsync(new() { Timeout = 400 }))
-                ouBtn = row.Locator("button.dropdown-toggle").First;
-
-            try
-            {
-                if (await ouBtn.IsVisibleAsync(new() { Timeout = 400 }))
-                {
-                    await ouBtn.ClickAsync(new() { Timeout = 1200 });
-                    try { await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800, State = WaitForSelectorState.Visible }); } catch { }
-                    var tuples = await ParseNearestOUTotalMenuAsync(page, ouBtn);
-                    foreach (var (raw, under, over) in tuples)
-                    {
-                        var line = NormalizeOUTotalLine(raw);
-                        if (string.IsNullOrWhiteSpace(line)) continue;
-
-                        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                        if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
-                        if (sides.Count > 0) ou[line] = sides;
-                    }
-                }
-            }
-            catch { }
-            finally { try { await ouBtn.ClickAsync(new() { Timeout = 300, Force = true }); } catch { } }
-        }
 
         // --- Tennis: Handicap (1/2) for current row ---
 
