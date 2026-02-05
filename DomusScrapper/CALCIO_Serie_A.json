@@ -1,0 +1,1403 @@
+[
+  {
+    "sport": "soccer",
+    "Teams": "Hellas Verona vs Pisa",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 2.27,
+      "X": 3.05,
+      "2": 3.45,
+      "1X": 1.30,
+      "12": 1.37,
+      "X2": 1.62,
+      "GG": 1.96,
+      "NG": 1.72,
+      "O/U": {
+        "2.5": {
+          "U": 1.57,
+          "O": 2.32
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "HELLAS VERONA": {
+            "ORBAN GIFT": {
+              "SI": 3.00
+            },
+            "BOWIE KIERON": {
+              "SI": 3.45
+            },
+            "VERMESAN IOAN": {
+              "SI": 3.65
+            },
+            "AJAYI JUNIOR": {
+              "SI": 3.65
+            },
+            "MOSQUERA DANIEL": {
+              "SI": 4.00
+            },
+            "HARROUI ABDOU": {
+              "SI": 4.15
+            },
+            "ISAAC": {
+              "SI": 4.55
+            },
+            "SERDAR SUAT": {
+              "SI": 5.25
+            },
+            "LOVRIC SANDI": {
+              "SI": 6.40
+            },
+            "KASTANOS GRIGORIS": {
+              "SI": 7.50
+            },
+            "AL-MUSRATI MOATASEM": {
+              "SI": 7.75
+            },
+            "FRESE MARTIN": {
+              "SI": 9.50
+            },
+            "BERNEDE ANTOINE": {
+              "SI": 11.00
+            },
+            "LIROLA POL": {
+              "SI": 11.00
+            },
+            "BRADARIC DOMAGOJ": {
+              "SI": 15.00
+            },
+            "NIASSE CHEIKH": {
+              "SI": 15.00
+            },
+            "OYEGOKE DANIEL": {
+              "SI": 15.00
+            },
+            "SLOTSAGER TOBIAS": {
+              "SI": 15.00
+            },
+            "DE BATTISTI DAVIDE": {
+              "SI": 15.00
+            },
+            "CHAM FALLOU": {
+              "SI": 15.00
+            },
+            "NELSSON VICTOR": {
+              "SI": 20.00
+            },
+            "EBOSSE ENZO": {
+              "SI": 20.00
+            },
+            "BELLA KOTCHAP ARMEL": {
+              "SI": 20.00
+            },
+            "VALENTINI NICOLAS": {
+              "SI": 20.00
+            }
+          },
+          "PISA": {
+            "DUROSINMI RAFIU": {
+              "SI": 3.65
+            },
+            "STOJILKOVIC FILIP": {
+              "SI": 4.35
+            },
+            "BUFFON LOUIS": {
+              "SI": 4.95
+            },
+            "TRAMONI MATTEO": {
+              "SI": 5.00
+            },
+            "MEISTER HENRIK": {
+              "SI": 5.10
+            },
+            "STENGS CALVIN": {
+              "SI": 5.60
+            },
+            "LORRAN": {
+              "SI": 5.60
+            },
+            "MOREO STEFANO": {
+              "SI": 5.70
+            },
+            "PICCININI GABRIELE": {
+              "SI": 7.00
+            },
+            "LOYOLA FELIPE": {
+              "SI": 7.50
+            },
+            "AKINSANMIRO EBENEZER": {
+              "SI": 8.25
+            },
+            "BETTAZZI BRANDO": {
+              "SI": 10.00
+            },
+            "TOURE IDRISSA": {
+              "SI": 11.00
+            },
+            "LERIS MEHDI": {
+              "SI": 11.00
+            },
+            "HOJHOLT MALTHE": {
+              "SI": 13.00
+            },
+            "LUSUARDI MATEUS": {
+              "SI": 13.00
+            },
+            "COPPOLA FRANCESCO": {
+              "SI": 13.00
+            },
+            "AEBISCHER MICHEL": {
+              "SI": 15.00
+            },
+            "ALBIOL RAUL": {
+              "SI": 20.00
+            },
+            "CUADRADO JUAN": {
+              "SI": 20.00
+            },
+            "CARACCIOLO ANTÓNIO": {
+              "SI": 20.00
+            },
+            "CALABRESI ARTURO": {
+              "SI": 20.00
+            },
+            "MARIN MARIUS": {
+              "SI": 20.00
+            },
+            "CANESTRELLI SIMONE": {
+              "SI": 20.00
+            },
+            "ANGORI SAMUELE": {
+              "SI": 20.00
+            },
+            "BOZHINOV ROSEN": {
+              "SI": 20.00
+            },
+            "DENOON DANIEL TYRELL": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9107897Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Genoa vs Napoli",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 4.30,
+      "X": 3.15,
+      "2": 1.95,
+      "1X": 1.82,
+      "12": 1.34,
+      "X2": 1.20,
+      "GG": 2.16,
+      "NG": 1.62,
+      "O/U": {
+        "2.5": {
+          "U": 1.52,
+          "O": 2.44
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "NAPOLI": {
+            "HOJLUND RASMUS": {
+              "SI": 3.05
+            },
+            "LUKAKU ROMELU": {
+              "SI": 3.15
+            },
+            "GIOVANE": {
+              "SI": 3.40
+            },
+            "MCTOMINAY SCOTT": {
+              "SI": 3.95
+            },
+            "VERGARA ANTONIO": {
+              "SI": 5.00
+            },
+            "DE CHIARA EMMANUELE": {
+              "SI": 5.50
+            },
+            "BARIDO FRANCISCO MARTIN": {
+              "SI": 5.50
+            },
+            "ELMAS ELJIF": {
+              "SI": 6.15
+            },
+            "GUTIERREZ MIGUEL": {
+              "SI": 9.25
+            },
+            "PRISCO VINCENZO": {
+              "SI": 9.25
+            },
+            "DI LORENZO GIOVANNI": {
+              "SI": 11.00
+            },
+            "SPINAZZOLA LEONARDO": {
+              "SI": 13.00
+            },
+            "LOBOTKA STANISLAV": {
+              "SI": 15.00
+            },
+            "OLIVERA MATHIAS": {
+              "SI": 15.00
+            },
+            "BUONGIORNO ALESSANDRO": {
+              "SI": 15.00
+            },
+            "BEUKEMA SAM": {
+              "SI": 15.00
+            },
+            "JUAN JESUS": {
+              "SI": 20.00
+            }
+          },
+          "GENOA": {
+            "NUREDINI JOI": {
+              "SI": 4.60
+            },
+            "EKHATOR JEFF": {
+              "SI": 5.40
+            },
+            "COLOMBO LORENZO": {
+              "SI": 5.40
+            },
+            "CARVALHO OLIVEIRA VÍTOR MANUEL": {
+              "SI": 5.70
+            },
+            "EKUBAN CALEB": {
+              "SI": 5.70
+            },
+            "MESSIAS JUNIOR": {
+              "SI": 6.60
+            },
+            "MALINOVSKYI RUSLAN": {
+              "SI": 6.85
+            },
+            "CORNET MAXWEL": {
+              "SI": 7.50
+            },
+            "ELLERTSSON MIKAEL": {
+              "SI": 11.00
+            },
+            "FRENDRUP MORTEN": {
+              "SI": 13.00
+            },
+            "ONANA JEAN": {
+              "SI": 13.00
+            },
+            "MASINI PATRIZIO": {
+              "SI": 13.00
+            },
+            "NORTON-CUFFY BROOKE": {
+              "SI": 11.00
+            },
+            "OSTIGARD LEO": {
+              "SI": 13.00
+            },
+            "SABELLI STEFANO": {
+              "SI": 20.00
+            },
+            "MARTIN AARON": {
+              "SI": 20.00
+            },
+            "VASQUEZ JOHAN": {
+              "SI": 20.00
+            },
+            "MARCANDALLI ALESSANDRO": {
+              "SI": 20.00
+            },
+            "OTOA SEBASTIAN": {
+              "SI": 20.00
+            },
+            "ZATTERSTROM NILS": {
+              "SI": 20.00
+            },
+            "CELIK KUMER ALIN": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9114274Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Fiorentina vs Torino",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 1.79,
+      "X": 3.60,
+      "2": 4.50,
+      "1X": 1.20,
+      "12": 1.28,
+      "X2": 2.00,
+      "GG": 1.82,
+      "NG": 1.88,
+      "O/U": {
+        "2.5": {
+          "U": 1.85,
+          "O": 1.89
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "FIORENTINA": {
+            "KEAN MOISE": {
+              "SI": 2.52
+            },
+            "BRASCHI RICCARDO": {
+              "SI": 3.45
+            },
+            "ALBERT GUDMUNDSSON": {
+              "SI": 3.20
+            },
+            "SOLOMON MANOR": {
+              "SI": 3.85
+            },
+            "FAZZINI JACOPO": {
+              "SI": 3.85
+            },
+            "FABBIAN GIOVANNI": {
+              "SI": 4.25
+            },
+            "MANDRAGORA ROLANDO": {
+              "SI": 3.80
+            },
+            "BRESCIANINI MARCO": {
+              "SI": 6.25
+            },
+            "FORTINI NICCOLO": {
+              "SI": 7.25
+            },
+            "HARRISON JACK": {
+              "SI": 3.95
+            },
+            "GOSENS ROBIN": {
+              "SI": 7.25
+            },
+            "FAGIOLI NICOLÒ": {
+              "SI": 6.50
+            },
+            "NDOUR CHER": {
+              "SI": 6.75
+            },
+            "DODO": {
+              "SI": 13.00
+            },
+            "COMUZZO PIETRO": {
+              "SI": 20.00
+            },
+            "BALBO LUIS": {
+              "SI": 20.00
+            },
+            "KOUADIO EDDY": {
+              "SI": 20.00
+            },
+            "RANIERI LUCA": {
+              "SI": 13.00
+            },
+            "KOSPO EMAN": {
+              "SI": 20.00
+            },
+            "PONGRACIC MARIN": {
+              "SI": 20.00
+            }
+          },
+          "TORINO": {
+            "ZAPATA DUVAN": {
+              "SI": 4.45
+            },
+            "SIMEONE GIOVANNI": {
+              "SI": 4.45
+            },
+            "ADAMS CHE": {
+              "SI": 4.10
+            },
+            "NJIE ALIEU EYBI": {
+              "SI": 5.70
+            },
+            "PERCIUN SERGIU": {
+              "SI": 6.00
+            },
+            "CASADEI CESARE": {
+              "SI": 9.25
+            },
+            "ANJORIN FAUSTINO": {
+              "SI": 6.40
+            },
+            "ILKHAN EMIRHAN": {
+              "SI": 13.00
+            },
+            "LAZARO VALENTINO": {
+              "SI": 15.00
+            },
+            "HOLMGREN PEDERSEN MARCUS": {
+              "SI": 15.00
+            },
+            "COCO SAUL": {
+              "SI": 20.00
+            },
+            "BIRAGHI CRISTIAN": {
+              "SI": 15.00
+            },
+            "NKOUNKOU NIELS": {
+              "SI": 20.00
+            },
+            "TAMEZE ADRIEN": {
+              "SI": 20.00
+            },
+            "MARIPAN GUILLERMO": {
+              "SI": 20.00
+            },
+            "OBRADOR RAFAEL": {
+              "SI": 20.00
+            },
+            "SAZONOV SABA": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9116245Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Bologna Fc vs Parma Calcio",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 1.58,
+      "X": 3.95,
+      "2": 5.80,
+      "1X": 1.13,
+      "12": 1.24,
+      "X2": 2.35,
+      "GG": 2.00,
+      "NG": 1.73,
+      "O/U": {
+        "2.5": {
+          "U": 1.81,
+          "O": 1.93
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "BOLOGNA FC": {
+            "ORSOLINI RICCARDO": {
+              "SI": 2.67
+            },
+            "CASTRO SANTIAGO": {
+              "SI": 2.82
+            },
+            "DALLINGA THIJS": {
+              "SI": 3.05
+            },
+            "ODGAARD JENS": {
+              "SI": 3.35
+            },
+            "DOMINGUEZ BENJAMIN": {
+              "SI": 3.60
+            },
+            "BERNARDESCHI FEDERICO": {
+              "SI": 3.75
+            },
+            "ROWE JON": {
+              "SI": 3.85
+            },
+            "CAMBIAGHI NICOLO": {
+              "SI": 4.30
+            },
+            "POBEGA TOMMASO": {
+              "SI": 4.75
+            },
+            "SOHM SIMON": {
+              "SI": 5.40
+            },
+            "FERGUSON LEWIS": {
+              "SI": 5.60
+            },
+            "ZORTEA NADIR": {
+              "SI": 6.85
+            },
+            "MORO NIKOLA": {
+              "SI": 8.25
+            },
+            "JOAO MÁRIO": {
+              "SI": 8.50
+            },
+            "VITIK MARTIN": {
+              "SI": 9.25
+            },
+            "LYKOGIANNIS CHARALAMPOS": {
+              "SI": 9.50
+            },
+            "MIRANDA JUAN": {
+              "SI": 9.50
+            },
+            "CASALE NICOLÒ": {
+              "SI": 9.50
+            },
+            "FREULER REMO": {
+              "SI": 9.75
+            },
+            "DE SILVESTRI LORENZO": {
+              "SI": 10.00
+            },
+            "HEGGEM TORBJORN LYSAKER": {
+              "SI": 10.00
+            },
+            "HELLAND EIVIND FAUSKE": {
+              "SI": 11.00
+            }
+          },
+          "PARMA CALCIO": {
+            "PELLEGRINO MATEO": {
+              "SI": 4.65
+            },
+            "ELPHEGE NESTA": {
+              "SI": 5.10
+            },
+            "MIKOLAJEWSKI DANIEL": {
+              "SI": 5.10
+            },
+            "ONDREJKA JACOB": {
+              "SI": 6.50
+            },
+            "CARDINALI ALESSANDRO": {
+              "SI": 8.25
+            },
+            "NICOLUSSI CAVIGLIA HANS": {
+              "SI": 8.75
+            },
+            "SORENSEN OLIVER": {
+              "SI": 9.00
+            },
+            "ORISTANIO GAETANO": {
+              "SI": 9.25
+            },
+            "BERNABE ADRIAN": {
+              "SI": 9.50
+            },
+            "BRITSCHGI SASCHA": {
+              "SI": 11.00
+            },
+            "ESTEVEZ NAHUEL": {
+              "SI": 13.00
+            },
+            "CREMASCHI BENJAMIN": {
+              "SI": 13.00
+            },
+            "VALERI EMANUELE": {
+              "SI": 15.00
+            },
+            "CARBONI FRANCO": {
+              "SI": 15.00
+            },
+            "KEITA MANDELA": {
+              "SI": 15.00
+            },
+            "ORDONEZ CHRISTIAN": {
+              "SI": 15.00
+            },
+            "DEL PRATO ENRICO": {
+              "SI": 20.00
+            },
+            "CIRCATI ALESSANDRO": {
+              "SI": 20.00
+            },
+            "TROILO": {
+              "SI": 20.00
+            },
+            "DROBNIC DOMINIK": {
+              "SI": 20.00
+            },
+            "CONDE BERNARDO": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9116979Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Lecce vs Udinese",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 3.00,
+      "X": 2.90,
+      "2": 2.65,
+      "1X": 1.47,
+      "12": 1.41,
+      "X2": 1.38,
+      "GG": 2.19,
+      "NG": 1.60,
+      "O/U": {
+        "2.5": {
+          "U": 1.43,
+          "O": 2.70
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "UDINESE": {
+            "DAVIS KEINAN": {
+              "SI": 3.85
+            },
+            "BAYO VAKOUN ISSOUF": {
+              "SI": 4.55
+            },
+            "GUEYE IDRISSA": {
+              "SI": 4.00
+            },
+            "EKKELENKAMP JURGEN": {
+              "SI": 5.90
+            },
+            "MILLER LENNON": {
+              "SI": 11.00
+            },
+            "ATTA ARTHUR": {
+              "SI": 5.60
+            },
+            "ZARRAGA OIER": {
+              "SI": 11.00
+            },
+            "EHIZIBUE KINGSLEY": {
+              "SI": 20.00
+            },
+            "ZEMURA JORDAN": {
+              "SI": 20.00
+            },
+            "ARIZALA JUAN": {
+              "SI": 15.00
+            },
+            "KABASELE CHRISTIAN": {
+              "SI": 13.00
+            },
+            "KARLSTROM JESPER": {
+              "SI": 13.00
+            },
+            "BERTOLA NICOLO": {
+              "SI": 15.00
+            },
+            "CAMARA ABDOULAYE": {
+              "SI": 15.00
+            },
+            "SOLET OUMAR": {
+              "SI": 20.00
+            },
+            "KRISTENSEN THOMAS": {
+              "SI": 20.00
+            }
+          },
+          "LECCE": {
+            "CHEDDIRA WALID": {
+              "SI": 4.45
+            },
+            "STULIC NIKOLA": {
+              "SI": 4.10
+            },
+            "BANDA LAMECK": {
+              "SI": 5.70
+            },
+            "SOTTIL RICCARDO": {
+              "SI": 6.25
+            },
+            "PIEROTTI SANTIAGO": {
+              "SI": 5.60
+            },
+            "N’DRI KONAN": {
+              "SI": 7.25
+            },
+            "GANDELMAN OMRI": {
+              "SI": 5.60
+            },
+            "MARCHWINSKI FILIP": {
+              "SI": 6.25
+            },
+            "HELGASON THORIR JOHANN": {
+              "SI": 11.00
+            },
+            "FOFANA SADIK": {
+              "SI": 15.00
+            },
+            "COULIBALY LASSANA": {
+              "SI": 15.00
+            },
+            "SALA ALEX": {
+              "SI": 9.75
+            },
+            "GORTER OLAF": {
+              "SI": 11.00
+            },
+            "NGOM OUMAR": {
+              "SI": 11.00
+            },
+            "KOVAC NIKO": {
+              "SI": 13.00
+            },
+            "RAMADANI YLBER": {
+              "SI": 15.00
+            },
+            "NDABA CORRIE": {
+              "SI": 20.00
+            },
+            "GASPAR KIALONDA": {
+              "SI": 20.00
+            },
+            "GALLO ANTONINO": {
+              "SI": 20.00
+            },
+            "SIEBERT JAMIL": {
+              "SI": 20.00
+            },
+            "VEIGA DANILO": {
+              "SI": 20.00
+            },
+            "JEAN GABY": {
+              "SI": 20.00
+            },
+            "TIAGO GABRIEL": {
+              "SI": 20.00
+            },
+            "IGNACIO MATIAS": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9117965Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Sassuolo Calcio vs Inter",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 6.20,
+      "X": 4.40,
+      "2": 1.49,
+      "1X": 2.57,
+      "12": 1.20,
+      "X2": 1.11,
+      "GG": 1.92,
+      "NG": 1.79,
+      "O/U": {
+        "2.5": {
+          "U": 1.99,
+          "O": 1.76
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "INTER": {
+            "MARTINEZ LAUTARO": {
+              "SI": 2.21
+            },
+            "BONNY ANGE": {
+              "SI": 2.65
+            },
+            "THURAM MARCUS": {
+              "SI": 2.42
+            },
+            "ESPOSITO FRANCESCO PIO": {
+              "SI": 2.60
+            },
+            "KAMATE ISSIAKA": {
+              "SI": 5.80
+            },
+            "LUIS HENRIQUE": {
+              "SI": 5.80
+            },
+            "DIMARCO FEDERICO": {
+              "SI": 6.85
+            },
+            "ZIELINSKI PIOTR": {
+              "SI": 5.25
+            },
+            "COCCHI MATTEO": {
+              "SI": 11.00
+            },
+            "DIOUF ANDY": {
+              "SI": 7.00
+            },
+            "MKHITARYAN HENRIKH": {
+              "SI": 4.75
+            },
+            "BARELLA NICOLÒ": {
+              "SI": 5.75
+            },
+            "FRATTESI DAVIDE": {
+              "SI": 3.90
+            },
+            "SUCIC PETAR": {
+              "SI": 7.25
+            },
+            "BISSECK YANN": {
+              "SI": 9.50
+            },
+            "BOVO LEONARDO": {
+              "SI": 8.75
+            },
+            "CARLOS": {
+              "SI": 8.75
+            },
+            "BASTONI ALESSANDRO": {
+              "SI": 13.00
+            },
+            "DARMIAN MATTEO": {
+              "SI": 13.00
+            },
+            "DE VRIJ STEFAN": {
+              "SI": 13.00
+            },
+            "ACERBI FRANCESCO": {
+              "SI": 15.00
+            },
+            "AKANJI MANUEL": {
+              "SI": 15.00
+            }
+          },
+          "SASSUOLO CALCIO": {
+            "PINAMONTI ANDREA": {
+              "SI": 5.00
+            },
+            "LAURIENTE ARMAND": {
+              "SI": 5.30
+            },
+            "BERARDI DOMENICO": {
+              "SI": 4.90
+            },
+            "MORO LUCA": {
+              "SI": 5.20
+            },
+            "THORSTVEDT KRISTIAN": {
+              "SI": 7.50
+            },
+            "VOLPATO CRISTIAN": {
+              "SI": 7.25
+            },
+            "FADERA ALIEU": {
+              "SI": 8.75
+            },
+            "IANNONI EDOARDO": {
+              "SI": 13.00
+            },
+            "LIPANI LUCA": {
+              "SI": 11.00
+            },
+            "VRANCKX ASTER": {
+              "SI": 15.00
+            },
+            "KONE ISMAEL": {
+              "SI": 11.00
+            },
+            "DOIG JOSH": {
+              "SI": 20.00
+            },
+            "MATIC NEMANJA": {
+              "SI": 20.00
+            },
+            "ROMAGNA FILIPPO": {
+              "SI": 20.00
+            },
+            "WALUKIEWICZ SEBASTIAN": {
+              "SI": 20.00
+            },
+            "IDZES JAY": {
+              "SI": 20.00
+            },
+            "COULIBALY WOYO": {
+              "SI": 20.00
+            },
+            "MUHAREMOVIC TARIK": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9118610Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Juventus vs Lazio",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 1.47,
+      "X": 4.20,
+      "2": 7.20,
+      "1X": 1.09,
+      "12": 1.22,
+      "X2": 2.65,
+      "GG": 2.29,
+      "NG": 1.56,
+      "O/U": {
+        "2.5": {
+          "U": 1.70,
+          "O": 2.08
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "JUVENTUS": {
+            "DAVID JONATHAN": {
+              "SI": 2.52
+            },
+            "OPENDA LOIS": {
+              "SI": 2.77
+            },
+            "YILDIZ KENAN": {
+              "SI": 2.85
+            },
+            "ANGHELE LORENZO": {
+              "SI": 3.30
+            },
+            "ZHEGROVA EDON": {
+              "SI": 3.45
+            },
+            "CONCEICAO FRANCISCO FERNANDES": {
+              "SI": 3.45
+            },
+            "ADZIC VASILIJE": {
+              "SI": 4.65
+            },
+            "KOOPMEINERS TEUN": {
+              "SI": 6.00
+            },
+            "MCKENNIE WESTON": {
+              "SI": 5.90
+            },
+            "THURAM ULIEN KEPHREN": {
+              "SI": 6.85
+            },
+            "MIRETTI FABIO": {
+              "SI": 4.80
+            },
+            "KOSTIC FILIP": {
+              "SI": 6.25
+            },
+            "LOCATELLI MANUEL": {
+              "SI": 9.50
+            },
+            "CAMBIASO ANDREA": {
+              "SI": 9.50
+            },
+            "CABAL JUAN": {
+              "SI": 13.00
+            },
+            "GATTI FEDERICO": {
+              "SI": 11.00
+            },
+            "BREMER": {
+              "SI": 11.00
+            },
+            "KELLY LLOYD": {
+              "SI": 15.00
+            },
+            "KALULU PIERRE": {
+              "SI": 15.00
+            }
+          },
+          "LAZIO": {
+            "MALDINI DANIEL": {
+              "SI": 6.50
+            },
+            "RATKOV PETER": {
+              "SI": 6.00
+            },
+            "ISAKSEN GUSTAV": {
+              "SI": 7.75
+            },
+            "DIA BOULAYE": {
+              "SI": 7.00
+            },
+            "PEDRO": {
+              "SI": 6.25
+            },
+            "NOSLIN TIJJANI": {
+              "SI": 7.25
+            },
+            "CANCELLIERI MATTEO": {
+              "SI": 7.50
+            },
+            "DELE-BASHIRU FISAYO": {
+              "SI": 11.00
+            },
+            "TAYLOR KENNETH": {
+              "SI": 11.00
+            },
+            "BASIC TOMA": {
+              "SI": 15.00
+            },
+            "FARCOMENI VALERIO": {
+              "SI": 20.00
+            },
+            "CATALDI DANILO": {
+              "SI": 13.00
+            },
+            "TAVARES NUNO": {
+              "SI": 20.00
+            },
+            "HYSAJ ELSEID": {
+              "SI": 20.00
+            },
+            "PATRIC": {
+              "SI": 20.00
+            },
+            "ROMAGNOLI ALESSIO": {
+              "SI": 20.00
+            },
+            "MARUSIC ADAM": {
+              "SI": 20.00
+            },
+            "LAZZARI MANUEL": {
+              "SI": 20.00
+            },
+            "GILA MARIO": {
+              "SI": 20.00
+            },
+            "PROVSTGAARD OLIVER": {
+              "SI": 20.00
+            },
+            "BELAHYANE REDA": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9119562Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Atalanta vs Cremonese",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 1.37,
+      "X": 5.00,
+      "2": 7.80,
+      "1X": 1.08,
+      "12": 1.17,
+      "X2": 3.05,
+      "GG": 1.95,
+      "NG": 1.76,
+      "O/U": {
+        "2.5": {
+          "U": 2.16,
+          "O": 1.65
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "ATALANTA": {
+            "SCAMACCA GIANLUCA": {
+              "SI": 2.15
+            },
+            "KRSTOVIC NIKOLA": {
+              "SI": 2.30
+            },
+            "RASPADORI GIACOMO": {
+              "SI": 2.38
+            },
+            "DE KETELAERE CHARLES": {
+              "SI": 2.45
+            },
+            "MISITANO GIULIO": {
+              "SI": 2.50
+            },
+            "SAMARDZIC LAZAR": {
+              "SI": 3.05
+            },
+            "SULEMANA KAMAL-DEEN": {
+              "SI": 3.05
+            },
+            "PASALIC MARIO": {
+              "SI": 4.40
+            },
+            "ZALEWSKI NICOLA": {
+              "SI": 5.10
+            },
+            "ZAPPACOSTA DAVIDE": {
+              "SI": 6.25
+            },
+            "MUSAH YUNUS": {
+              "SI": 6.25
+            },
+            "EDERSON": {
+              "SI": 7.50
+            },
+            "BERNASCONI LORENZO": {
+              "SI": 7.75
+            },
+            "DJIMSITI BERAT": {
+              "SI": 10.00
+            },
+            "SCALVINI GIORGIO": {
+              "SI": 10.00
+            },
+            "KOLASINAC SEAD": {
+              "SI": 11.00
+            },
+            "BELLANOVA RAOUL": {
+              "SI": 11.00
+            },
+            "IDELE JAVISON": {
+              "SI": 13.00
+            },
+            "HIEN ISAK": {
+              "SI": 15.00
+            },
+            "KOSSOUNOU ODILON": {
+              "SI": 15.00
+            }
+          },
+          "CREMONESE": {
+            "VARDY JAMIE": {
+              "SI": 4.95
+            },
+            "BONAZZOLI FEDERICO": {
+              "SI": 5.10
+            },
+            "PEMI MOUMBAGNA FARIS": {
+              "SI": 5.60
+            },
+            "DJURIC MILAN": {
+              "SI": 5.90
+            },
+            "SANABRIA ANTONIO": {
+              "SI": 5.90
+            },
+            "ZERBIN ALESSIO": {
+              "SI": 8.50
+            },
+            "VANDEPUTTE JARI": {
+              "SI": 8.75
+            },
+            "THORSBY MORTEN": {
+              "SI": 9.75
+            },
+            "MALEH YOUSSEF": {
+              "SI": 13.00
+            },
+            "PAYERO MARTIN": {
+              "SI": 13.00
+            },
+            "BARBIERI TOMMASO": {
+              "SI": 15.00
+            },
+            "BONDO WARREN": {
+              "SI": 15.00
+            },
+            "CECCHERINI FEDERICO": {
+              "SI": 20.00
+            },
+            "BIANCHETTI MATTEO": {
+              "SI": 20.00
+            },
+            "GRASSI ALBERTO": {
+              "SI": 20.00
+            },
+            "BASCHIROTTO FEDERICO": {
+              "SI": 20.00
+            },
+            "PEZZELLA GIUSEPPE": {
+              "SI": 20.00
+            },
+            "FAYE MIKAYIL": {
+              "SI": 20.00
+            },
+            "TERRACCIANO FILIPPO": {
+              "SI": 20.00
+            },
+            "FOLINO FRANCESCO": {
+              "SI": 20.00
+            },
+            "MUSSOLINI ROMANO FLORIANI": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9120461Z"
+  },
+  {
+    "sport": "soccer",
+    "Teams": "Roma vs Cagliari Calcio",
+    "Bookmaker": "Domusbet",
+    "League": "Serie A",
+    "Odds": {
+      "1": 1.44,
+      "X": 4.30,
+      "2": 7.40,
+      "1X": 1.08,
+      "12": 1.21,
+      "X2": 2.72,
+      "GG": 2.22,
+      "NG": 1.59,
+      "O/U": {
+        "2.5": {
+          "U": 1.77,
+          "O": 1.97
+        }
+      },
+      "GIOCATORE": {
+        "marcatore": {
+          "ROMA": {
+            "MALEN DONYELL": {
+              "SI": 2.47
+            },
+            "FERGUSON EVAN": {
+              "SI": 2.52
+            },
+            "DYBALA PAULO": {
+              "SI": 2.67
+            },
+            "SOULE MATIAS": {
+              "SI": 2.87
+            },
+            "VAZ ROBINIO": {
+              "SI": 2.92
+            },
+            "ARENA ANTONIO": {
+              "SI": 3.30
+            },
+            "EL SHAARAWY STEPHAN": {
+              "SI": 3.35
+            },
+            "PELLEGRINI LORENZO": {
+              "SI": 3.45
+            },
+            "DELLA ROCCA MATTIA": {
+              "SI": 3.65
+            },
+            "VENTURINO LORENZO": {
+              "SI": 4.30
+            },
+            "PISILLI NICCOLO": {
+              "SI": 4.85
+            },
+            "EL AYNAOUI NEIL": {
+              "SI": 5.10
+            },
+            "CRISTANTE BRYAN": {
+              "SI": 6.60
+            },
+            "FRANCA WESLEY": {
+              "SI": 8.25
+            },
+            "MANCINI GIANLUCA": {
+              "SI": 9.25
+            },
+            "ANGELINO": {
+              "SI": 9.75
+            },
+            "CELIK ZEKI": {
+              "SI": 11.00
+            },
+            "RENSCH DEVYNE": {
+              "SI": 11.00
+            },
+            "HERMOSO MARIO": {
+              "SI": 13.00
+            },
+            "GHILARDI DANIELE": {
+              "SI": 13.00
+            },
+            "ZIOLKOWSKI JAN": {
+              "SI": 13.00
+            },
+            "TSIMIKAS KONSTANTINOS": {
+              "SI": 15.00
+            },
+            "N`DICKA EVAN": {
+              "SI": 15.00
+            },
+            "LULLI EMANUELE": {
+              "SI": 20.00
+            }
+          },
+          "CAGLIARI CALCIO": {
+            "ESPOSITO SEBASTIANO": {
+              "SI": 5.90
+            },
+            "BORRELLI GENNARO": {
+              "SI": 6.15
+            },
+            "PAVOLETTI LEONARDO": {
+              "SI": 6.40
+            },
+            "KILICSOY SEMIH": {
+              "SI": 6.40
+            },
+            "GAETANO GIANLUCA": {
+              "SI": 6.60
+            },
+            "JUNIOR TREPY YAEL FRITZ": {
+              "SI": 7.75
+            },
+            "ALBARRACIN AGUSTIN": {
+              "SI": 10.00
+            },
+            "MAZZITELLI LUCA": {
+              "SI": 13.00
+            },
+            "DEIOLA ALESSANDRO": {
+              "SI": 15.00
+            },
+            "LITETA JOSEPH": {
+              "SI": 15.00
+            },
+            "MINA YERRY": {
+              "SI": 20.00
+            },
+            "DOSSENA ALBERTO": {
+              "SI": 20.00
+            },
+            "ZAPPA GABRIELE": {
+              "SI": 20.00
+            },
+            "ADOPO MICHEL": {
+              "SI": 20.00
+            },
+            "ZE PEDRO": {
+              "SI": 20.00
+            },
+            "OBERT ADAM": {
+              "SI": 20.00
+            },
+            "SULEMANA": {
+              "SI": 20.00
+            },
+            "PALESTRA MARCO": {
+              "SI": 20.00
+            },
+            "RODRIGUEZ JUAN": {
+              "SI": 20.00
+            },
+            "IDRISSI RIYAD": {
+              "SI": 20.00
+            }
+          }
+        }
+      }
+    },
+    "scraped_at_utc": "2026-02-04T15:01:05.9121461Z"
+  }
+]
