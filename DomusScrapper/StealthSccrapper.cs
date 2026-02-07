@@ -788,6 +788,7 @@ namespace DomusScrapper
         // DomusScraper.cs  (add inside DomusScraper class)
         public static async Task RunSinglePageAsync(IPage page, string? startSport = null)
         {
+            string? teamsKey = null;
             Console.WriteLine("Navigating to Domusbet...");
             await page.GotoAsync("https://www.domusbet.it/scommesse-sportive", new()
             {
@@ -1053,50 +1054,93 @@ namespace DomusScrapper
                             await row.ClickAsync(new() { Force = true });
 
                             // 🔒 MATCH MODE (Giocatori only)
-// 🔒 MATCH MODE (Giocatori only)
-var giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
 
-if (giocatori != null && giocatori.Count > 0)
+                            // 1) Resolve teamsKey FIRST (needed for Basket Giocatori)
+                            string? teamsKeyy = null;
+
+                            try
+                            {
+                                var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
+                                var t = bolds
+                                    .Select(x => x?.Replace('\u00A0', ' ').Trim())
+                                    .Where(x => !string.IsNullOrWhiteSpace(x) &&
+                                                !x.Equals("vs", StringComparison.OrdinalIgnoreCase))
+                                    .Take(2)
+                                    .ToList();
+
+                                if (t.Count == 2)
+                                    teamsKeyy = $"{t[0]} vs {t[1]}";
+                            }
+                            catch { }
+
+                            Dictionary<string,
+                                Dictionary<string,
+                                    Dictionary<string,
+                                        Dictionary<string, string>>>>? giocatori = null;
+
+                            // 2) Run correct handler
+                            if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                            {
+                                giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
+                            }
+                         else if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase) ||
+         sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
 {
-    // Resolve teams from the row
-    string? teamsKey = null;
-    try
+    if (string.IsNullOrWhiteSpace(teamsKeyy))
     {
-        var bolds = await row.Locator("p.font-weight-bold").AllInnerTextsAsync();
-        var t = bolds
-            .Select(x => x?.Replace('\u00A0', ' ').Trim())
-            .Where(x => !string.IsNullOrWhiteSpace(x) &&
-                        !x.Equals("vs", StringComparison.OrdinalIgnoreCase))
-            .Take(2)
-            .ToList();
-
-        if (t.Count == 2)
-            teamsKey = $"{t[0]} vs {t[1]}";
+        Console.WriteLine("⚠ [BASKET][MODAL] teamsKey is null/empty, skipping.");
+        await SafeCloseOverlayAsync(page);
+        continue;
     }
-    catch { }
 
-    if (teamsKey != null)
+    Console.WriteLine($"🏀 [BASKET][MODAL] Extracting Giocatori markets for {teamsKeyy}");
+
+giocatori = await HandleMatchMode_GiocatoriBasketAsync(
+    page,
+    teamsKeyy,
+    pauseMs: 2000
+);
+
+    if (giocatori == null || giocatori.Count == 0)
     {
-        var matchData = matches.FirstOrDefault(m =>
-            CanonTeamsKey(m.Teams) == CanonTeamsKey(teamsKey));
-
-        if (matchData != null)
-        {
-            matchData.GiocatoreCalcio = giocatori;
-            Console.WriteLine(
-                $"✅ [SINGLE][MODAL] {teamsKey} GiocatoreCalcio attached COUNT={giocatori.Count}"
-            );
-        }
-        else
-        {
-            Console.WriteLine($"⚠ [SINGLE][MODAL] MatchData not found for {teamsKey}");
-        }
+        Console.WriteLine("⚠ [BASKET][MODAL] No Giocatori extracted.");
+        await SafeCloseOverlayAsync(page);
+        continue;
     }
+
+    Console.WriteLine($"✅ [BASKET][MODAL] Extracted {giocatori.Count} markets");
 }
-else
-{
-    Console.WriteLine("↪ [SINGLE][MODAL] Giocatori empty, nothing attached");
-}
+
+                            // 3) Attach to correct property
+                            if (giocatori != null && giocatori.Count > 0 && !string.IsNullOrWhiteSpace(teamsKeyy))
+                            {
+                                var matchData = matches.FirstOrDefault(m =>
+                                    CanonTeamsKey(m.Teams) == CanonTeamsKey(teamsKeyy));
+
+
+                                if (matchData != null)
+                                {
+                                    if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        matchData.GiocatoreCalcio = giocatori;
+                                        Console.WriteLine($"✅ [SINGLE][MODAL] {teamsKey} GiocatoreCalcio attached COUNT={giocatori.Count}");
+                                    }
+                                    else
+                                    {
+                                        matchData.GiocatoreBasket = giocatori;
+                                        Console.WriteLine($"✅ [SINGLE][MODAL] {teamsKey} GiocatoreBasket attached COUNT={giocatori.Count}");
+                                    }
+                                }
+                                else
+                                {
+                                    Console.WriteLine($"⚠ [SINGLE][MODAL] MatchData not found for {teamsKey}");
+                                }
+                            }
+                            else
+                            {
+                                Console.WriteLine("↪ [SINGLE][MODAL] Giocatori empty, nothing attached");
+                            }
+
                         }
 
                         // Small settle before next iteration

@@ -231,8 +231,19 @@ if (isBasket || isBaseball || isTennis || isSoccer || isAmericanFootball || isIc
                             foreach (var labelKv in teamsKv.Value)
                             {
                                 var label = (labelKv.Key ?? "").Trim();
-                                var oddStr = (labelKv.Value ?? "").Trim();
-                                if (string.IsNullOrWhiteSpace(label) || string.IsNullOrWhiteSpace(oddStr)) continue;
+
+// labelKv.Value is now Dictionary<string,string>
+var oddDict = labelKv.Value;
+
+if (string.IsNullOrWhiteSpace(label) || oddDict == null || oddDict.Count == 0)
+    continue;
+
+// take first odd inside { "O": "1.14" }
+var oddStr = oddDict.Values.FirstOrDefault()?.Trim();
+
+if (string.IsNullOrWhiteSpace(oddStr))
+    continue;
+
 
                                 // Odd numeric if possible
                                 object oddVal;
@@ -444,7 +455,8 @@ if (isBasket)
                     string payloadPreview = JsonSerializer.Serialize(payload);
                     Console.WriteLine($"[POST] {teams} payloadBytes={payloadPreview.Length}");
 
-                    var (ok, respBody) = await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
+(bool ok, string respBody) =
+    await PostJsonWithRetryAsync(POST_ENDPOINT, payload);
                     if (ok) posted++; else failed++;
 
                     Console.WriteLine($"{(ok ? "✅" : "❌")} [Marathonbet] {teams} → {respBody}");
