@@ -119,22 +119,22 @@ namespace DomusScrapper
                 var leagues = await GetLeagueLabelsForSport(page);
 
                 // 🔽 START FROM SERIE A
-                if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
-                {
-                    var idx = leagues.FindIndex(l =>
-                        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
-                        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
+                // if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                // {
+                //     var idx = leagues.FindIndex(l =>
+                //         l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
+                //         l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
 
-                    if (idx >= 0)
-                    {
-                        leagues = leagues.Skip(idx).ToList();
-                        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
-                    }
-                    else
-                    {
-                        Console.WriteLine("⚠ Serie A not found, processing all leagues");
-                    }
-                }
+                //     if (idx >= 0)
+                //     {
+                //         leagues = leagues.Skip(idx).ToList();
+                //         Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
+                //     }
+                //     else
+                //     {
+                //         Console.WriteLine("⚠ Serie A not found, processing all leagues");
+                //     }
+                // }
 
                 foreach (var league in leagues)
                 {
@@ -632,18 +632,20 @@ namespace DomusScrapper
 
 
 
-        private static async Task ClickBasketOrBaseballGiocatoriAsync(IPage page)
+        private static async Task<bool> ClickBasketOrBaseballGiocatoriAsync(IPage page)
         {
             var giocatori = page.Locator(
-                "div.elemento-macro.pointer[data-id='m-229']"
+                "#xs-event-overlay-container div.elemento-macro.pointer[data-id='m-229']"
             ).First;
 
-            if (!await giocatori.IsVisibleAsync(new() { Timeout = 3000 }))
+            // ✅ If not visible, skip match safely
+            if (!await giocatori.IsVisibleAsync(new() { Timeout = 2000 }))
             {
-                Console.WriteLine("[GIocatori] Basket/Baseball macro not visible");
-                return;
+                Console.WriteLine("⚠ [BASKET][MODAL] Giocatori macro not available for this match.");
+                return false;
             }
 
+            // Click it if not selected
             var cls = await giocatori.GetAttributeAsync("class") ?? "";
             if (!cls.Contains("icona-selezionata"))
             {
@@ -652,7 +654,8 @@ namespace DomusScrapper
                 await page.WaitForTimeoutAsync(400);
             }
 
-            Console.WriteLine("[GIocatori] Basket/Baseball macro clicked");
+            Console.WriteLine("✅ [BASKET][MODAL] Giocatori macro clicked");
+            return true;
         }
 
 
@@ -881,22 +884,22 @@ namespace DomusScrapper
                 var leagues = await GetLeagueLabelsForSport(page);
 
                 // 🔽 START FROM SERIE A
-                if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
-                {
-                    var idx = leagues.FindIndex(l =>
-                        l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
-                        l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
+                // if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
+                // {
+                //     var idx = leagues.FindIndex(l =>
+                //         l.Equals("Italia - Serie A", StringComparison.OrdinalIgnoreCase) ||
+                //         l.Equals("Serie A", StringComparison.OrdinalIgnoreCase));
 
-                    if (idx >= 0)
-                    {
-                        leagues = leagues.Skip(idx).ToList();
-                        Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
-                    }
-                    else
-                    {
-                        Console.WriteLine("⚠ Serie A not found, processing all leagues");
-                    }
-                }
+                //     if (idx >= 0)
+                //     {
+                //         leagues = leagues.Skip(idx).ToList();
+                //         Console.WriteLine($"⚽ Starting from league: {leagues.First()}");
+                //     }
+                //     else
+                //     {
+                //         Console.WriteLine("⚠ Serie A not found, processing all leagues");
+                //     }
+                // }
 
                 foreach (var league in leagues)
                 {
@@ -910,6 +913,30 @@ namespace DomusScrapper
                     await ClickLeagueAndLoadOdds(page, league);
 
                     var matches = await ExtractOddsAsync(page);
+
+                    if (matches.Count == 0)
+                    {
+                        Console.WriteLine($"⚠ No fixtures found for league: {league}. Going back...");
+
+                        // ✅ GO BACK to league selector page
+                        await page.GotoAsync("https://www.domusbet.it/scommesse-sportive", new()
+                        {
+                            WaitUntil = WaitUntilState.Load,
+                            Timeout = 60000
+                        });
+
+                        // ✅ Re-handle popups
+                        await HandleCookiebot(page);
+                        await HandleRandomPopup(page);
+
+                        // ✅ Re-open the sport section
+                        await ClickSportSection(page, sport);
+
+                        // ✅ Continue with next league
+                        continue;
+                    }
+
+
                     if (sport.Equals("Calcio", StringComparison.OrdinalIgnoreCase))
                     {
                         await EnsureOUMacroStrictAsync(page);
@@ -1083,33 +1110,33 @@ namespace DomusScrapper
                             {
                                 giocatori = await HandleMatchMode_GiocatoriAsync(page, pauseMs: 2000);
                             }
-                         else if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase) ||
-         sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
-{
-    if (string.IsNullOrWhiteSpace(teamsKeyy))
-    {
-        Console.WriteLine("⚠ [BASKET][MODAL] teamsKey is null/empty, skipping.");
-        await SafeCloseOverlayAsync(page);
-        continue;
-    }
+                            else if (sport.Equals("Pallacanestro", StringComparison.OrdinalIgnoreCase) ||
+            sport.Equals("Basket", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (string.IsNullOrWhiteSpace(teamsKeyy))
+                                {
+                                    Console.WriteLine("⚠ [BASKET][MODAL] teamsKey is null/empty, skipping.");
+                                    await SafeCloseOverlayAsync(page);
+                                    continue;
+                                }
 
-    Console.WriteLine($"🏀 [BASKET][MODAL] Extracting Giocatori markets for {teamsKeyy}");
+                                Console.WriteLine($"🏀 [BASKET][MODAL] Extracting Giocatori markets for {teamsKeyy}");
 
-giocatori = await HandleMatchMode_GiocatoriBasketAsync(
-    page,
-    teamsKeyy,
-    pauseMs: 2000
-);
+                                giocatori = await HandleMatchMode_GiocatoriBasketAsync(
+                                    page,
+                                    teamsKeyy,
+                                    pauseMs: 2000
+                                );
 
-    if (giocatori == null || giocatori.Count == 0)
-    {
-        Console.WriteLine("⚠ [BASKET][MODAL] No Giocatori extracted.");
-        await SafeCloseOverlayAsync(page);
-        continue;
-    }
+                                if (giocatori == null || giocatori.Count == 0)
+                                {
+                                    Console.WriteLine("⚠ [BASKET][MODAL] No Giocatori extracted.");
+                                    await SafeCloseOverlayAsync(page);
+                                    continue;
+                                }
 
-    Console.WriteLine($"✅ [BASKET][MODAL] Extracted {giocatori.Count} markets");
-}
+                                Console.WriteLine($"✅ [BASKET][MODAL] Extracted {giocatori.Count} markets");
+                            }
 
                             // 3) Attach to correct property
                             if (giocatori != null && giocatori.Count > 0 && !string.IsNullOrWhiteSpace(teamsKeyy))
@@ -1192,6 +1219,63 @@ giocatori = await HandleMatchMode_GiocatoriBasketAsync(
                 }
             }
         }
+
+        private static async Task<(string line, string under, string over)?>
+ExtractSoccerCompactInlineOUAsync(ILocator row)
+        {
+            try
+            {
+                // Selected line (e.g. "2.5")
+                var lineEl = row.Locator("span.uo-selezionato").First;
+                if (!await lineEl.IsVisibleAsync())
+                    return null;
+
+                var line = (await lineEl.InnerTextAsync())
+                    .Trim()
+                    .Replace(",", ".");
+
+                // The two visible odds boxes (UN / OV)
+                var boxes = row.Locator(
+                    ".gridInterernaQuotazioni > .contenitoreSingolaQuota"
+                );
+
+                if (await boxes.CountAsync() < 2)
+                    return null;
+
+                string? under = null;
+                string? over = null;
+
+                int count = await boxes.CountAsync();
+                for (int i = 0; i < count; i++)
+                {
+                    var box = boxes.Nth(i);
+
+                    var label = (await box
+                        .Locator(".titoloQuotazione")
+                        .InnerTextAsync())
+                        .Trim()
+                        .ToUpperInvariant();
+
+                    var value = (await box
+                        .Locator(".tipoQuotazione_1")
+                        .InnerTextAsync())
+                        .Trim();
+
+                    if (label == "UN") under = value;
+                    else if (label == "OV") over = value;
+                }
+
+                if (under != null || over != null)
+                    return (line, under ?? "", over ?? "");
+
+                return null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
 
         private static async Task ReadBaseballOUAndHandicapSequentialAsync(
           IPage page,
@@ -1371,6 +1455,34 @@ giocatori = await HandleMatchMode_GiocatoriBasketAsync(
             Dictionary<string, Dictionary<string, string>> ou)
         {
             var row = matchRow.Locator("xpath=ancestor::div[contains(@class,'contenitoreRiga')]").First;
+            // 1️⃣ COMPACT INLINE (UN / OV layout)
+            var compact = await ExtractSoccerCompactInlineOUAsync(row);
+            if (compact.HasValue)
+            {
+                var (rawLine, under, over) = compact.Value;
+                var line = NormalizeOUTotalLine(rawLine);
+
+                Console.WriteLine($"[OU][SOCCER][COMPACT] line={line} U={under} O={over}");
+
+                if (line == "2.5")
+                {
+                    var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+                    if (!string.IsNullOrWhiteSpace(under))
+                        sides["UNDER"] = under;
+
+                    if (!string.IsNullOrWhiteSpace(over))
+                        sides["OVER"] = over;
+
+                    if (sides.Count > 0)
+                    {
+                        ou["2.5"] = sides;
+                        Console.WriteLine("[OU][SOCCER][COMPACT] ✅ captured 2.5");
+                        return;
+                    }
+                }
+            }
+
 
             // 1) INLINE
             // ---------- INLINE (Marathon-style) ----------
@@ -1625,8 +1737,9 @@ giocatori = await HandleMatchMode_GiocatoriBasketAsync(
             if (!await leagueLabel.IsVisibleAsync())
             {
                 Console.WriteLine($"❌ League checkbox not found: {leagueName}");
-                return;
+                throw new Exception("League selector missing (need page reset)");
             }
+
 
             await HandleRandomPopup(page);
 
@@ -2637,16 +2750,34 @@ giocatori = await HandleMatchMode_GiocatoriBasketAsync(
 
 
         private static async Task<List<MatchData>> ExtractOddsAsync(IPage page)
-
         {
             int validMatchCount = 0;
 
             Console.WriteLine("Extracting odds...");
 
             var matchesList = new List<MatchData>();
+
+            // ✅ WAIT until fixtures actually appear
+            try
+            {
+                await page.WaitForSelectorAsync(
+             ".tabellaQuoteSquadre p.font-weight-bold",
+             new() { Timeout = 8000 }
+         );
+
+            }
+            catch
+            {
+                Console.WriteLine("⚠ No fixtures loaded in this league. Returning empty list.");
+                return matchesList;
+            }
+
+            // ✅ Now fixtures exist, safe to count
             var matchContainers = page.Locator(".tabellaQuoteSquadre");
             int matchCount = await matchContainers.CountAsync();
-            Console.WriteLine("Fixtures loading...");
+
+            Console.WriteLine($"✅ Fixtures detected: {matchCount}");
+
 
 
 

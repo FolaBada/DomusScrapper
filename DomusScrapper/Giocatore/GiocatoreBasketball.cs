@@ -35,14 +35,24 @@ HandleMatchMode_GiocatoriBasketAsync(
 
     var overlay = page.Locator("#xs-event-overlay-container").First;
 
-    // ✅ 1️⃣ Click Giocatori macro (Basket = m-229)
-    var giocatoriBtn = overlay.Locator("div[data-id='m-229']").First;
+ // ✅ 1️⃣ Click Giocatori macro (Basket = m-229)
+var giocatoriBtn = overlay.Locator("div[data-id='m-229']").First;
 
-    await giocatoriBtn.WaitForAsync(new() { Timeout = 4000 });
+// ✅ IMPORTANT: Giocatori is NOT always available
+if (await giocatoriBtn.CountAsync() == 0 ||
+    !await giocatoriBtn.IsVisibleAsync(new() { Timeout = 1500 }))
+{
+    Console.WriteLine("⚠ [BASKET][MODAL] No Giocatori macro for this match. Skipping fixture.");
 
-    await giocatoriBtn.ScrollIntoViewIfNeededAsync();
-    await giocatoriBtn.ClickAsync(new() { Force = true });
-    await page.WaitForTimeoutAsync(600);
+    await SafeCloseOverlayAsync(page);
+    return null; // ← skip this match cleanly
+}
+
+// ✅ Only click if it exists
+await giocatoriBtn.ScrollIntoViewIfNeededAsync();
+await giocatoriBtn.ClickAsync(new() { Force = true });
+await page.WaitForTimeoutAsync(600);
+
 
     // ✅ Result structure:
     // Market -> TeamsKey -> Player-Line -> {O,U}
@@ -62,8 +72,10 @@ HandleMatchMode_GiocatoriBasketAsync(
 
     await SafeCloseOverlayAsync(page);
 
-    return result.Count == 0 ? null : result;
+    return result;
 }
+
+
 private static async Task TryBasketMarketAsync(
     IPage page,
     ILocator overlay,
@@ -175,14 +187,21 @@ ExtractBasketAccordionAsync(
             string player = m.Groups[2].Value.Trim();
             string line = m.Groups[3].Value.Trim();
 
-            string playerKey = $"{player} - {line}";
-            string ouKey = (side == "OVER") ? "O" : "U";
+          string playerKey = $"{player} - {line}";
+string ouKey = (side == "OVER") ? "O" : "U";
 
-            if (!result[teamsKey].ContainsKey(playerKey))
-                result[teamsKey][playerKey] =
-                    new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+if (!result[teamsKey].ContainsKey(playerKey))
+    result[teamsKey][playerKey] =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-            result[teamsKey][playerKey][ouKey] = odd;
+// ✅ STORE odd
+result[teamsKey][playerKey][ouKey] = odd;
+
+// ✅ LOG immediately so you SEE it being grabbed
+Console.WriteLine(
+    $"🎯 [BASKET][PROP] {teamsKey} | {playerKey} | {ouKey} = {odd}"
+);
+
         }
     }
 

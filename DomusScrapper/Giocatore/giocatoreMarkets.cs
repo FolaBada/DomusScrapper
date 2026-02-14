@@ -27,24 +27,24 @@ namespace DomusScrapper
           {
 
     new { Name = "Autogoal Giocatore",   Id = "a-2808", Slug = "autogoal" },
-    // new { Name = "Cartellino",           Id = "a-2526", Slug = "cartellino" },
+    new { Name = "Cartellino",           Id = "a-2526", Slug = "cartellino" },
 
-//     new { Name = "Cartellino XXL",       Id = "a-2852", Slug = "cartellino_xxl" },
-//     new { Name = "Palo Giocatore",       Id = "a-2807", Slug = "palo_giocatore" },
-//     new { Name = "Entra e Segna",        Id = "a-2688", Slug = "entra_e_segna" },
-//     new { Name = "Primo Ammonito",       Id = "a-2528", Slug = "primo_ammonito" },
-//     new { Name = "Ammonito Tempo X",     Id = "a-2724", Slug = "ammonito_tempo_x" },
-//     new { Name = "Espulso",              Id = "a-2527", Slug = "espulso" },
+    new { Name = "Cartellino XXL",       Id = "a-2852", Slug = "cartellino_xxl" },
+    new { Name = "Palo Giocatore",       Id = "a-2807", Slug = "palo_giocatore" },
+    new { Name = "Entra e Segna",        Id = "a-2688", Slug = "entra_e_segna" },
+    new { Name = "Primo Ammonito",       Id = "a-2528", Slug = "primo_ammonito" },
+    new { Name = "Ammonito Tempo X",     Id = "a-2724", Slug = "ammonito_tempo_x" },
+    new { Name = "Espulso",              Id = "a-2527", Slug = "espulso" },
 
-//     new { Name = "Assist",               Id = "a-2287", Slug = "assist" },
-//     new { Name = "Assist DUO",           Id = "a-2858", Slug = "assist_duo" },
-//     new { Name = "Assist Tempo X",       Id = "a-2691", Slug = "assist_tempo_x" },
+    new { Name = "Assist",               Id = "a-2287", Slug = "assist" },
+    new { Name = "Assist DUO",           Id = "a-2858", Slug = "assist_duo" },
+    new { Name = "Assist Tempo X",       Id = "a-2691", Slug = "assist_tempo_x" },
 
-//     new { Name = "Goal+Assist+Giallo",   Id = "a-2708", Slug = "goal_assist_giallo" },
-//     new { Name = "Goal Assist o Giallo", Id = "a-2709", Slug = "goal_assist_o_giallo" },
-//     new { Name = "Goal+Giallo",          Id = "a-2690", Slug = "goal_giallo" },
-//     new { Name = "Allenatore Ammonito",  Id = "a-2193", Slug = "allenatore_ammonito" },
-// new { Name = "Allenatore Espulso",   Id = "a-2276", Slug = "allenatore_espulso" },
+    new { Name = "Goal+Assist+Giallo",   Id = "a-2708", Slug = "goal_assist_giallo" },
+    new { Name = "Goal Assist o Giallo", Id = "a-2709", Slug = "goal_assist_o_giallo" },
+    new { Name = "Goal+Giallo",          Id = "a-2690", Slug = "goal_giallo" },
+    new { Name = "Allenatore Ammonito",  Id = "a-2193", Slug = "allenatore_ammonito" },
+new { Name = "Allenatore Espulso",   Id = "a-2276", Slug = "allenatore_espulso" },
 };
 
 
@@ -465,7 +465,7 @@ private static async Task<bool> EnsureMatchGiocatoriAsync(IPage page)
             {
         new { Name = "Autogoal Giocatore",   Id = "a-2808", Slug = "autogoal" },
         new { Name = "Cartellino",           Id = "a-2526", Slug = "cartellino" },
-        // new { Name = "Cartellino XXL",       Id = "a-2852", Slug = "cartellino_xxl" },
+        new { Name = "Cartellino XXL",       Id = "a-2852", Slug = "cartellino_xxl" },
         new { Name = "Palo Giocatore",       Id = "a-2807", Slug = "palo_giocatore" },
         new { Name = "Entra e Segna",        Id = "a-2688", Slug = "entra_e_segna" },
         new { Name = "Primo Ammonito",       Id = "a-2528", Slug = "primo_ammonito" },
