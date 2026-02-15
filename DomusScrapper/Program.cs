@@ -12,13 +12,13 @@ namespace DomusScrapper
         // Choose your default rotation order here
         private static readonly string[] DefaultSports = new[]
         {  
+            // "Calcio", 
              "Pallacanestro",
-            // "Tennis",
-            //  "Calcio",      
-                //  "Rugby",
-        //   "ice-hockey",
-            // "Football Americano",
-            // "base-ball",
+            "Tennis",
+                 "Rugby",
+          "ice-hockey",
+            "Football Americano",
+            "base-ball",
         };
 
         public static async Task Main(string[] args)

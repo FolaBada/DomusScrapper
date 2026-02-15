@@ -1429,25 +1429,30 @@ giocatori = await HandleMatchMode_GiocatoriBasketAsync(
 
             try
             {
-                await btn.ClickAsync();
-                await page.WaitForSelectorAsync(".dropdown-menu.show", new() { Timeout = 800 });
+              await btn.ClickAsync();
 
-                var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
-                foreach (var (raw, under, over) in tuples)
-                {
-                    var line = NormalizeOUTotalLine(raw);
-                    if (line != "2.5") continue;
+var menu = page.Locator(".dropdown-menu.show").Last;
 
-                    var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
-                    if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
+if (await menu.IsVisibleAsync(new() { Timeout = 1200 }))
+{
+    var tuples = await ParseNearestOUTotalMenuAsync(page, btn);
 
-                    if (sides.Count > 0)
-                    {
-                        ou["2.5"] = sides;
-                        break;
-                    }
-                }
+    foreach (var (raw, under, over) in tuples)
+    {
+        var line = NormalizeOUTotalLine(raw);
+        if (line != "2.5") continue;
+
+        var sides = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(under)) sides["UNDER"] = under.Trim();
+        if (!string.IsNullOrWhiteSpace(over)) sides["OVER"] = over.Trim();
+
+        if (sides.Count > 0)
+        {
+            ou["2.5"] = sides;
+            break;
+        }
+    }
+}
             }
             finally
             {

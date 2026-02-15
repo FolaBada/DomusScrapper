@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("DomusScrapper")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+beafbb03d5e2b27323238bf055cae68232f3238f")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+75b74233e54b16514bdd95527c7cbd1bbd31ae30")]
 [assembly: System.Reflection.AssemblyProductAttribute("DomusScrapper")]
 [assembly: System.Reflection.AssemblyTitleAttribute("DomusScrapper")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

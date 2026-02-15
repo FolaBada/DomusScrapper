@@ -158,6 +158,34 @@ if (isBasket || isBaseball || isTennis || isSoccer || isAmericanFootball || isIc
 }
 
 
+
+// ✅ Domus Soccer: convert flat UN/OV into nested O/U 2.5
+if (isSoccer)
+{
+    string? un = null;
+    string? ov = null;
+
+    m.Odds?.TryGetValue("UN", out un);
+    m.Odds?.TryGetValue("OV", out ov);
+
+    if (!string.IsNullOrWhiteSpace(un) && !string.IsNullOrWhiteSpace(ov))
+    {
+        oddsOut["O/U"] = new Dictionary<string, object>
+        {
+            ["2.5"] = new Dictionary<string, object>
+            {
+                ["U"] = TryNum(un, out var du) ? du : un,
+                ["O"] = TryNum(ov, out var do_) ? do_ : ov
+            }
+        };
+
+        // ✅ remove duplicates
+        oddsOut.Remove("UN");
+        oddsOut.Remove("OV");
+
+        Console.WriteLine($"[OU][SOCCER] Converted UN/OV → O/U 2.5 for {m.Teams}");
+    }
+}
                 // {
                 //     // Do NOT add flat UNDER/OVER for tennis (tennis uses nested "O/U")
                 //     if (!isTennis)

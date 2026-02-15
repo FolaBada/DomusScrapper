@@ -38,10 +38,18 @@ HandleMatchMode_GiocatoriBasketAsync(
     // ✅ 1️⃣ Click Giocatori macro (Basket = m-229)
     var giocatoriBtn = overlay.Locator("div[data-id='m-229']").First;
 
-    await giocatoriBtn.WaitForAsync(new() { Timeout = 4000 });
+// ✅ Don’t wait blindly. Check if it exists.
+if (!await giocatoriBtn.IsVisibleAsync(new() { Timeout = 1500 }))
+{
+    Console.WriteLine("⏭ [BASKET][MODAL] Giocatori macro not available, skipping match.");
+    await SafeCloseOverlayAsync(page);
+    return null;
+}
 
-    await giocatoriBtn.ScrollIntoViewIfNeededAsync();
-    await giocatoriBtn.ClickAsync(new() { Force = true });
+// ✅ Only click if it actually exists
+await giocatoriBtn.ScrollIntoViewIfNeededAsync();
+await giocatoriBtn.ClickAsync(new() { Force = true });
+await page.WaitForTimeoutAsync(600);
     await page.WaitForTimeoutAsync(600);
 
     // ✅ Result structure:
